@@ -1,0 +1,18 @@
+[Desktop Entry]
+Categories=Utility;Development;
+Comment[hu_HU]=Python venv + függőségek telepítése/frissítése ehhez: Retro-Game-Launcher
+Comment=Python venv + függőségek telepítése/frissítése ehhez: Retro-Game-Launcher
+Exec=konsole -e bash -c "'/home/szaboger/Projects-helyi/Retro-Game-Launcher/build_venv.sh'; echo; read -n1 -s -r -p 'Nyomj meg egy billentyűt a bezáráshoz...'"
+GenericName[hu_HU]=
+GenericName=
+Icon=system-software-install
+MimeType=
+Name[hu_HU]=Retro-Game-Launcher venv build
+Name=Retro-Game-Launcher venv build
+Path=/home/szaboger/Projects-helyi/Retro-Game-Launcher
+StartupNotify=true
+Terminal=false
+TerminalOptions=
+Type=Application
+X-KDE-SubstituteUID=false
+X-KDE-Username=
