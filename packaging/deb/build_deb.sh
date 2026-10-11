@@ -4,7 +4,7 @@ set -euo pipefail
 # Mindig a projekt gyökeréből dolgozunk, akkor is,
 # ha a scriptet a packaging mappából indítjuk.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$PROJECT_ROOT"
 
 # A Debian csomag neve. Ez marad kisbetűs, kötőjeles csomagnév.
