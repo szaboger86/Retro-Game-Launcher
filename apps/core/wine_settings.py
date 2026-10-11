@@ -98,6 +98,10 @@ def build_wine_command(game: dict, executable_path: str) -> list[str]:
     settings = game.get("wine_settings") or default_wine_settings()
     resolution = settings.get("resolution", DEFAULT_RESOLUTION)
 
+    if settings.get("fullscreen"):
+        # Virtuális asztal nélkül: a játék a saját teljes képernyős módját használja.
+        return ["wine", executable_path]
+
     return [
         "wine",
         "explorer",
@@ -111,10 +115,13 @@ def build_wine_exec_string(game: dict, executable_path: str, quote) -> str:
     resolution = settings.get("resolution", DEFAULT_RESOLUTION)
     prefix = wine_prefix_path(game)
 
-    command = (
-        f"wine explorer /desktop=retro-game-launcher,{resolution} "
-        f"{quote(executable_path)}"
-    )
+    if settings.get("fullscreen"):
+        command = f"wine {quote(executable_path)}"
+    else:
+        command = (
+            f"wine explorer /desktop=retro-game-launcher,{resolution} "
+            f"{quote(executable_path)}"
+        )
 
     return f'env WINEPREFIX={quote(str(prefix))} {command}'
 

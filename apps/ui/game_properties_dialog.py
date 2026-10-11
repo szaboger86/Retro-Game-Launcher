@@ -129,6 +129,14 @@ class GamePropertiesDialog(QDialog):
             self.launch_type_edit.text().strip().lower() == "wine"
         )
 
+        self.fullscreen_checkbox = QCheckBox("Teljes képernyő (Wine, virtuális asztal nélkül)")
+        self.fullscreen_checkbox.setChecked(
+            bool((game.get("wine_settings") or {}).get("fullscreen"))
+        )
+        self.fullscreen_checkbox.setVisible(
+            self.launch_type_edit.text().strip().lower() == "wine"
+        )
+
         self.icon_preview = IconPreview()
         self.icon_preview.clicked.connect(self._choose_icon)
 
@@ -175,6 +183,7 @@ class GamePropertiesDialog(QDialog):
 
         form_layout.addRow("Elérési út:", executable_layout)
         form_layout.addRow("", self.rescan_executable_button)
+        form_layout.addRow("", self.fullscreen_checkbox)
 
         main_layout.addLayout(form_layout)
 
@@ -217,6 +226,11 @@ class GamePropertiesDialog(QDialog):
         updated_game["name"] = self.name_edit.text().strip()
         updated_game["executable_path"] = self.executable_edit.text().strip()
         updated_game["icon_path"] = self._icon_path or ""
+
+        if self.fullscreen_checkbox.isVisible() or self.launch_type_edit.text().strip().lower() == "wine":
+            wine_settings = dict(updated_game.get("wine_settings") or {})
+            wine_settings["fullscreen"] = self.fullscreen_checkbox.isChecked()
+            updated_game["wine_settings"] = wine_settings
 
         # Az indítás típusát szándékosan nem módosítjuk.
         # Csak megjelenítjük readonly mezőben.
