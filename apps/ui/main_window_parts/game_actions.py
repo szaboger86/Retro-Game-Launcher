@@ -25,13 +25,10 @@ import subprocess
 from pathlib import Path
 
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QApplication,
     QDialog,
     QFileDialog,
     QMessageBox,
-    QProgressDialog,
     QWizard
 )
 
@@ -54,70 +51,44 @@ from apps.core.logger import get_logger
 
 
 from apps.core.wine_settings import (
-    apply_wine_settings,
     build_wine_command,
-    start_wine_installer,
-    wait_for_prefix_processes,
     wine_env_for_game,
     wine_prefix_path,
 )
 from apps.core.wine_game_finder import find_game_candidates, snapshot_exe_files
 from apps.ui.game_exe_picker import choose_game_exe
+from apps.ui.wine_install_dialog import WineInstallDialog
 
 logger = get_logger(__name__)
 
-def run_wine_installer_and_find_game(window, game_data):
+def run_wine_installer_and_find_game(window, game_data, installer_path):
     """
-    Lefuttatja a telepítőt a játék prefixében, majd megkeresi a telepített
-    játék .exe-jét. Ha sikerül, a game_data["executable_path"] a játék .exe-je
-    lesz (a telepítő útvonala az "installer_path" mezőbe kerül).
+    A háttérszálas párbeszédablakban előkészíti a prefixet és lefuttatja a
+    telepítőt, majd megkeresi a telepített játék .exe-jét. Ha sikerül, a
+    game_data["executable_path"] a játék .exe-je lesz (a telepítő útvonala az
+    "installer_path" mezőbe kerül).
 
     Ha nem sikerül játékot választani, a telepítő marad a listában, és a
     Tulajdonságok ablakban később újra lehet keresni.
     """
 
-    installer_path = game_data["executable_path"]
     prefix = wine_prefix_path(game_data)
-    files_before = snapshot_exe_files(prefix)
 
-    try:
-        process = start_wine_installer(game_data, installer_path)
-    except OSError as error:
-        logger.warning("A telepítő indítása nem sikerült: %s", error)
+    dialog = WineInstallDialog(game_data, installer_path, window)
+    dialog.exec()
+
+    if dialog.error:
         QMessageBox.warning(
             window,
-            "Telepítő",
-            f"A telepítőt nem sikerült elindítani (lehet, hogy a Wine nincs telepítve):\n\n{error}\n\n"
-            "A telepítő bekerül a listába, a játékot később a Tulajdonságok "
-            "ablakban kereshetjük meg.",
+            "Wine",
+            f"A Wine előkészítése vagy a telepítő indítása nem sikerült "
+            f"(lehet, hogy a Wine nincs telepítve):\n\n{dialog.error}",
         )
+
+    if dialog.was_cancelled:
         return
 
-    progress = QProgressDialog(
-        "A telepítő fut. Fejezd be a telepítést, majd ez az ablak magától bezárul.",
-        None,
-        0,
-        0,
-        window,
-    )
-    progress.setWindowTitle("Telepítés folyamatban")
-    progress.setWindowModality(Qt.WindowModal)
-    progress.setMinimumDuration(0)
-    progress.show()
-
-    while process.poll() is None:
-        QApplication.processEvents()
-        try:
-            process.wait(timeout=0.2)
-        except subprocess.TimeoutExpired:
-            pass
-
-    progress.setLabelText("A telepítő háttérfolyamatainak befejezése...")
-    QApplication.processEvents()
-    wait_for_prefix_processes(game_data)
-    progress.close()
-
-    candidates = find_game_candidates(prefix, files_before, installer_path)
+    candidates = find_game_candidates(prefix, dialog.files_before, installer_path)
     chosen = choose_game_exe(window, prefix, candidates)
 
     if not chosen:
@@ -174,28 +145,31 @@ def open_add_game_dialog(window):
             return
 
 
-    if game_data.get("type") == "wine":
-        try:
-            apply_wine_settings(game_data)
-        except Exception as error:
-            logger.warning("A Wine-beállítások előkészítése nem sikerült: %s", error)
-            QMessageBox.warning(
-                window,
-                "Wine-beállítások",
-                "A játék felvétele sikerült, de a Wine automatikus beállítása "
-                "most nem sikerült (lehet, hogy a Wine nincs telepítve).\n\n"
-                "A játékot ettől még el tudod indítani, csak az automatikus "
-                "beállítások nélkül.",
-            )
-
     is_installer = bool(game_data.pop("is_installer", False))
 
-    if game_data.get("type") == "wine" and is_installer:
-        # Telepítős játéknál elsőre csak a listába kerül; az ikonok később a
-        # Tulajdonságok ablakban kapcsolhatók be.
-        run_wine_installer_and_find_game(window, game_data)
+    if game_data.get("type") == "wine":
+        installer_path = game_data["executable_path"] if is_installer else None
+
+        # Mindkét esetben háttérszálon fut, hogy a felület ne fagyjon le.
+        if installer_path:
+            run_wine_installer_and_find_game(window, game_data, installer_path)
+        else:
+            prepare_dialog = WineInstallDialog(game_data, None, window)
+            prepare_dialog.exec()
+
+            if prepare_dialog.error:
+                QMessageBox.warning(
+                    window,
+                    "Wine-beállítások",
+                    "A játék felvétele sikerült, de a Wine automatikus beállítása "
+                    "most nem sikerült (lehet, hogy a Wine nincs telepítve).\n\n"
+                    "A játékot ettől még el tudod indítani, csak az automatikus "
+                    "beállítások nélkül.",
+                )
 
     if is_installer:
+        # Telepítős játéknál elsőre csak a listába kerül; az ikonok később a
+        # Tulajdonságok ablakban kapcsolhatók be.
         create_menu_icon = create_desktop_icon = False
     else:
         create_menu_icon = wizard.should_create_menu_icon()
