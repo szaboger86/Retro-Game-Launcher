@@ -120,10 +120,16 @@ def build_wine_exec_string(game: dict, executable_path: str, quote) -> str:
 
 
 def start_wine_installer(game: dict, installer_path: str) -> subprocess.Popen:
-    """Elindítja a telepítőt a játék prefixében (nem vár meg semmit)."""
+    """
+    Elindítja a telepítőt a játék prefixében (nem vár meg semmit).
+
+    Szándékosan NEM `wine explorer /desktop=...` virtuális asztallal fut: a
+    rendszernapló szerint az X11-es KWin a virtuális asztal ablakának
+    bezárásakor XCB-hibákat dobott, és lefagyott.
+    """
 
     return subprocess.Popen(
-        build_wine_command(game, installer_path),
+        ["wine", installer_path],
         env=wine_env_for_game(game),
         cwd=str(Path(installer_path).parent),
     )
