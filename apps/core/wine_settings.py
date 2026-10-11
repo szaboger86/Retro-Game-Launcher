@@ -117,3 +117,28 @@ def build_wine_exec_string(game: dict, executable_path: str, quote) -> str:
     )
 
     return f'env WINEPREFIX={quote(str(prefix))} {command}'
+
+
+def start_wine_installer(game: dict, installer_path: str) -> subprocess.Popen:
+    """Elindítja a telepítőt a játék prefixében (nem vár meg semmit)."""
+
+    return subprocess.Popen(
+        build_wine_command(game, installer_path),
+        env=wine_env_for_game(game),
+        cwd=str(Path(installer_path).parent),
+    )
+
+
+def wait_for_prefix_processes(game: dict, timeout: int = 30) -> None:
+    """Megvárja, hogy a prefixben ne fusson több Wine-folyamat (pl. a telepítő háttérfolyamatai)."""
+
+    try:
+        subprocess.run(
+            ["wineserver", "-w"],
+            env=wine_env_for_game(game),
+            check=False,
+            capture_output=True,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        logger.debug("A wineserver várakozás megszakadt: %s", error)

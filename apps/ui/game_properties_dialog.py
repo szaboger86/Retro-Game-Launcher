@@ -20,6 +20,11 @@ from PySide6.QtWidgets import (
 )
 
 
+from apps.core.wine_game_finder import find_game_candidates
+from apps.core.wine_settings import wine_prefix_path
+from apps.ui.game_exe_picker import choose_game_exe
+
+
 class IconPreview(QWidget):
     clicked = Signal()
 
@@ -118,6 +123,12 @@ class GamePropertiesDialog(QDialog):
         self.browse_executable_button = QPushButton("Tallózás...")
         self.browse_executable_button.clicked.connect(self._choose_executable)
 
+        self.rescan_executable_button = QPushButton("Játék .exe újrakeresése")
+        self.rescan_executable_button.clicked.connect(self._rescan_executable)
+        self.rescan_executable_button.setVisible(
+            self.launch_type_edit.text().strip().lower() == "wine"
+        )
+
         self.icon_preview = IconPreview()
         self.icon_preview.clicked.connect(self._choose_icon)
 
@@ -163,6 +174,7 @@ class GamePropertiesDialog(QDialog):
         executable_layout.addWidget(self.browse_executable_button)
 
         form_layout.addRow("Elérési út:", executable_layout)
+        form_layout.addRow("", self.rescan_executable_button)
 
         main_layout.addLayout(form_layout)
 
@@ -246,6 +258,25 @@ class GamePropertiesDialog(QDialog):
 
         if file_path:
             self.executable_edit.setText(file_path)
+
+    def _rescan_executable(self) -> None:
+        # A prefix a játék eredeti nevéből számolódik, ezért nem az épp átírt névből.
+        prefix = wine_prefix_path(self._original_game)
+
+        if not prefix.is_dir():
+            QMessageBox.warning(
+                self,
+                "Nincs Wine-prefix",
+                "Ehhez a játékhoz nem található Wine-prefix, így nincs mit keresni.\n\n"
+                f"{prefix}",
+            )
+            return
+
+        candidates = find_game_candidates(prefix)
+        chosen = choose_game_exe(self, prefix, candidates)
+
+        if chosen:
+            self.executable_edit.setText(chosen)
 
     def _choose_icon(self) -> None:
         start_dir = (

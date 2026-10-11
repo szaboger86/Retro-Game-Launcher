@@ -25,10 +25,13 @@ import subprocess
 from pathlib import Path
 
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QFileDialog,
     QMessageBox,
+    QProgressDialog,
     QWizard
 )
 
@@ -53,10 +56,83 @@ from apps.core.logger import get_logger
 from apps.core.wine_settings import (
     apply_wine_settings,
     build_wine_command,
+    start_wine_installer,
+    wait_for_prefix_processes,
     wine_env_for_game,
+    wine_prefix_path,
 )
+from apps.core.wine_game_finder import find_game_candidates, snapshot_exe_files
+from apps.ui.game_exe_picker import choose_game_exe
 
 logger = get_logger(__name__)
+
+def run_wine_installer_and_find_game(window, game_data):
+    """
+    Lefuttatja a telepítőt a játék prefixében, majd megkeresi a telepített
+    játék .exe-jét. Ha sikerül, a game_data["executable_path"] a játék .exe-je
+    lesz (a telepítő útvonala az "installer_path" mezőbe kerül).
+
+    Ha nem sikerül játékot választani, a telepítő marad a listában, és a
+    Tulajdonságok ablakban később újra lehet keresni.
+    """
+
+    installer_path = game_data["executable_path"]
+    prefix = wine_prefix_path(game_data)
+    files_before = snapshot_exe_files(prefix)
+
+    try:
+        process = start_wine_installer(game_data, installer_path)
+    except OSError as error:
+        logger.warning("A telepítő indítása nem sikerült: %s", error)
+        QMessageBox.warning(
+            window,
+            "Telepítő",
+            f"A telepítőt nem sikerült elindítani (lehet, hogy a Wine nincs telepítve):\n\n{error}\n\n"
+            "A telepítő bekerül a listába, a játékot később a Tulajdonságok "
+            "ablakban kereshetjük meg.",
+        )
+        return
+
+    progress = QProgressDialog(
+        "A telepítő fut. Fejezd be a telepítést, majd ez az ablak magától bezárul.",
+        None,
+        0,
+        0,
+        window,
+    )
+    progress.setWindowTitle("Telepítés folyamatban")
+    progress.setWindowModality(Qt.WindowModal)
+    progress.setMinimumDuration(0)
+    progress.show()
+
+    while process.poll() is None:
+        QApplication.processEvents()
+        try:
+            process.wait(timeout=0.2)
+        except subprocess.TimeoutExpired:
+            pass
+
+    progress.setLabelText("A telepítő háttérfolyamatainak befejezése...")
+    QApplication.processEvents()
+    wait_for_prefix_processes(game_data)
+    progress.close()
+
+    candidates = find_game_candidates(prefix, files_before, installer_path)
+    chosen = choose_game_exe(window, prefix, candidates)
+
+    if not chosen:
+        QMessageBox.information(
+            window,
+            "Játék indítófájlja",
+            "Nem választottál indítófájlt, ezért a telepítő került a listába.\n\n"
+            "A Tulajdonságok ablakban a \"Játék .exe újrakeresése\" gombbal később "
+            "megkereshető a játék.",
+        )
+        return
+
+    game_data["installer_path"] = installer_path
+    game_data["executable_path"] = chosen
+
 
 def open_add_game_dialog(window):
     """
@@ -112,7 +188,20 @@ def open_add_game_dialog(window):
                 "beállítások nélkül.",
             )
 
-    if wizard.should_create_menu_icon():
+    is_installer = bool(game_data.pop("is_installer", False))
+
+    if game_data.get("type") == "wine" and is_installer:
+        # Telepítős játéknál elsőre csak a listába kerül; az ikonok később a
+        # Tulajdonságok ablakban kapcsolhatók be.
+        run_wine_installer_and_find_game(window, game_data)
+
+    if is_installer:
+        create_menu_icon = create_desktop_icon = False
+    else:
+        create_menu_icon = wizard.should_create_menu_icon()
+        create_desktop_icon = wizard.should_create_desktop_icon()
+
+    if create_menu_icon:
         desktop_path = create_menu_desktop_launcher(
             name=game_data["name"],
             executable_path=game_data["executable_path"],
@@ -123,7 +212,7 @@ def open_add_game_dialog(window):
 
         game_data["desktop_path"] = str(desktop_path)
 
-    if wizard.should_create_desktop_icon():
+    if create_desktop_icon:
         desktop_icon_path = create_desktop_icon_launcher(
             name=game_data["name"],
             executable_path=game_data["executable_path"],
@@ -249,6 +338,7 @@ def properties_selected_game(window):
             executable_path=updated_game["executable_path"],
             icon_path=updated_game.get("icon_path", ""),
             launcher_type=updated_game.get("type", "native"),
+            wine_settings=updated_game.get("wine_settings"),
         )
 
         updated_game["desktop_icon_path"] = str(desktop_icon_path)

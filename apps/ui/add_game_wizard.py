@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -65,6 +66,11 @@ class GameDataPage(QWizardPage):
         self.wine_hint_label.setWordWrap(True)
         self.wine_hint_label.hide()
 
+        self.installer_checkbox = QCheckBox(
+            "Ez egy telepítő - telepítés után keresse meg a valódi játékot"
+        )
+        self.installer_checkbox.hide()
+
         executable_button = QPushButton("Tallózás…")
         executable_button.clicked.connect(self._browse_executable)
 
@@ -92,6 +98,7 @@ class GameDataPage(QWizardPage):
         layout.addRow("Indítási típus:", self.runner_combo)
 
         layout.addRow("", self.wine_hint_label)
+        layout.addRow("", self.installer_checkbox)
 
         self.setLayout(layout)
 
@@ -101,6 +108,7 @@ class GameDataPage(QWizardPage):
     def _mark_runner_manually_set(self, _index):
         self._runner_manually_set = True
         self.wine_hint_label.hide()
+        self._update_installer_checkbox()
 
     def _maybe_auto_select_wine(self, text):
         if self._runner_manually_set:
@@ -114,6 +122,26 @@ class GameDataPage(QWizardPage):
                 self.wine_hint_label.show()
         else:
             self.wine_hint_label.hide()
+
+        self._update_installer_checkbox()
+
+    def _update_installer_checkbox(self):
+        """Wine + .exe esetén megjelenik; telepítőnek tűnő fájlnévnél be is van pipálva."""
+
+        executable = self.executable_edit.text().strip()
+        is_wine_exe = (
+            self.runner_combo.currentData() == "wine"
+            and executable.lower().endswith(".exe")
+        )
+
+        was_hidden = self.installer_checkbox.isHidden()
+        self.installer_checkbox.setVisible(is_wine_exe)
+
+        if is_wine_exe and was_hidden:
+            looks_like_installer = bool(
+                re.search(r"(setup|install|telep)", Path(executable).name, re.IGNORECASE)
+            )
+            self.installer_checkbox.setChecked(looks_like_installer)
 
     def _browse_executable(self):
         file_path, _ = QFileDialog.getOpenFileName(
@@ -239,6 +267,7 @@ class AddGameWizard(QWizard):
 
         if game_type == "wine":
             game_data["wine_settings"] = default_wine_settings()
+            game_data["is_installer"] = self.game_data_page.installer_checkbox.isChecked()
 
         return game_data
 
