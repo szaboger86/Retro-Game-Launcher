@@ -278,14 +278,20 @@ def gamescope_prefix(settings: dict) -> list[str]:
     if not settings.get("gamescope") or binary is None:
         return []
 
-    width, _, height = str(settings.get("resolution", DEFAULT_RESOLUTION)).partition("x")
+    resolution = str(settings.get("resolution", DEFAULT_RESOLUTION)).strip().lower()
+    screen_w, screen_h = _screen_size()
+
+    if resolution in ("auto", ""):
+        # A játék belső felbontását nem rögzítjük: több, eltérő felbontású programot
+        # futtató lemezeknél (pl. 800x600-as menü, abból indított 640x480-as játék).
+        return [binary, "-f", "-W", str(screen_w), "-H", str(screen_h), "-S", "fit", "--"]
+
+    width, _, height = resolution.partition("x")
 
     if not (width.isdigit() and height.isdigit()):
         return []
 
     # A -W/-H nélkül a gamescope kimenete a játék saját méretével egyezne, vagyis nem nagyítana.
-    screen_w, screen_h = _screen_size()
-
     return [
         binary, "-f",
         "-w", width, "-h", height,

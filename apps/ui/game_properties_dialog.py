@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
     QFormLayout,
@@ -147,6 +148,19 @@ class GamePropertiesDialog(QDialog):
             self.launch_type_edit.text().strip().lower() == "wine"
         )
 
+        # A játék saját felbontása: a gamescope ekkora képet skáláz a képernyőre.
+        self.resolution_combo = QComboBox()
+        self.resolution_combo.setEditable(True)
+        self.resolution_combo.addItems(
+            ["auto", "640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080"]
+        )
+        self.resolution_combo.setCurrentText(
+            str((game.get("wine_settings") or {}).get("resolution", "1024x768"))
+        )
+        self.resolution_combo.setVisible(
+            self.launch_type_edit.text().strip().lower() == "wine"
+        )
+
         self.icon_preview = IconPreview()
         self.icon_preview.clicked.connect(self._choose_icon)
 
@@ -195,6 +209,7 @@ class GamePropertiesDialog(QDialog):
         form_layout.addRow("", self.rescan_executable_button)
         form_layout.addRow("", self.fullscreen_checkbox)
         form_layout.addRow("", self.gamescope_checkbox)
+        form_layout.addRow("Játék felbontása:", self.resolution_combo)
 
         main_layout.addLayout(form_layout)
 
@@ -242,6 +257,14 @@ class GamePropertiesDialog(QDialog):
             wine_settings = dict(updated_game.get("wine_settings") or {})
             wine_settings["fullscreen"] = self.fullscreen_checkbox.isChecked()
             wine_settings["gamescope"] = self.gamescope_checkbox.isChecked()
+
+            resolution = self.resolution_combo.currentText().strip().lower().replace(" ", "")
+            width, _, height = resolution.partition("x")
+
+            if resolution == "auto":
+                wine_settings["resolution"] = "auto"
+            elif width.isdigit() and height.isdigit():
+                wine_settings["resolution"] = f"{width}x{height}"
             updated_game["wine_settings"] = wine_settings
 
         # Az indítás típusát szándékosan nem módosítjuk.
