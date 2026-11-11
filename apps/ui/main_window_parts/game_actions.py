@@ -38,6 +38,7 @@ from apps.core.desktop_writer import (
 )
 
 from apps.core.game_store import (
+    APP_DATA_DIR,
     export_games_to_file,
     import_games_from_file,
     load_games,
@@ -50,8 +51,11 @@ from apps.ui.game_properties_dialog import GamePropertiesDialog
 from apps.core.logger import get_logger
 
 
+from apps.core.iso_mount import link_cdrom_drive, mount_iso, mount_point_for
 from apps.core.wine_settings import (
+    _slugify,
     build_wine_command,
+    mark_drive_as_cdrom,
     wine_env_for_game,
     wine_prefix_path,
 )
@@ -512,6 +516,22 @@ def launch_game_from_row(window, row):
     window._launch_game(window.games[row])
 
 
+def _mount_game_iso_if_needed(game):
+    """Ha a játékhoz ISO tartozik, felcsatolja és R: meghajtóként a prefixbe köti (lemezellenőrzés)."""
+
+    iso_path = game.get("iso_path")
+
+    if not iso_path or not Path(iso_path).is_file():
+        return
+
+    try:
+        mount_dir = mount_iso(iso_path, mount_point_for(_slugify(game.get("name", "game"))))
+        link_cdrom_drive(wine_prefix_path(game), mount_dir)
+        mark_drive_as_cdrom(game)
+    except Exception as error:
+        logger.warning("Az ISO felcsatolása indításkor nem sikerült: %s", error)
+
+
 def launch_game(window, game):
     """
     Elindítja a megadott játékot.
@@ -554,8 +574,37 @@ def launch_game(window, game):
             return
 
         if game_type == "wine":
+            if executable_path.lower().endswith(".iso"):
+                QMessageBox.warning(
+                    window,
+                    "A telepítés nem fejeződött be",
+                    "Ennél a játéknál még az ISO van indítófájlként megadva.\n\n"
+                    "A Tulajdonságok ablakban a \"Játék .exe újrakeresése\" gombbal "
+                    "add meg a telepített játék .exe-jét.",
+                )
+                return
+
+            _mount_game_iso_if_needed(game)
             command = build_wine_command(game, executable_path)
-            subprocess.Popen(command, env=wine_env_for_game(game), cwd=working_dir)
+            output = None
+
+            if Path(command[0]).name == "gamescope":
+                # A gamescope sok ártalmatlan figyelmeztetést ír ("same buffer committed twice"),
+                # ez ne árassza el a terminált; hiba esetén a naplófájlban megtalálható.
+                APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+                output = open(APP_DATA_DIR / "gamescope.log", "w", encoding="utf-8")
+
+            try:
+                subprocess.Popen(
+                    command,
+                    env=wine_env_for_game(game),
+                    cwd=working_dir,
+                    stdout=output,
+                    stderr=subprocess.STDOUT if output else None,
+                )
+            finally:
+                if output:
+                    output.close()
             return
 
         if game_type == "native":

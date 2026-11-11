@@ -7,8 +7,11 @@ kézzel babrálni a Wine beállításait minden egyes játéknál.
 """
 
 import os
+import shutil
 import subprocess
+import time
 from pathlib import Path
+from typing import Callable
 
 from apps.core.game_store import APP_DATA_DIR
 from apps.core.logger import get_logger
@@ -46,33 +49,145 @@ def wine_prefix_path(game: dict) -> Path:
     return WINE_PREFIXES_DIR / slug
 
 
+def wine_extra_env(game: dict) -> dict:
+    """A profilban megadott extra környezeti változók (sync, PRIME, egyéni)."""
+
+    settings = game.get("wine_settings") or {}
+    extra: dict[str, str] = {}
+
+    if settings.get("disable_sync"):
+        extra["WINEESYNC"] = "0"
+        extra["WINEFSYNC"] = "0"
+
+    if settings.get("prime_offload"):
+        extra["__NV_PRIME_RENDER_OFFLOAD"] = "1"
+        extra["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
+        extra["__VK_LAYER_NV_optimus"] = "NVIDIA_only"
+
+    for key, value in (settings.get("env") or {}).items():
+        extra[str(key)] = str(value)
+
+    return extra
+
+
 def wine_env_for_game(game: dict) -> dict:
     env = os.environ.copy()
     env["WINEPREFIX"] = str(wine_prefix_path(game))
+    env.update(wine_extra_env(game))
     return env
 
 
-def apply_wine_settings(game: dict) -> None:
+def _run(
+    command: list[str],
+    env: dict,
+    timeout: int,
+    should_cancel: Callable[[], bool] | None = None,
+) -> int | None:
+    """Lefuttat egy parancsot; megszakítható. Visszatérés: kilépési kód, None ha időtúllépés/megszakítás."""
+
+    process = subprocess.Popen(
+        command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    deadline = time.monotonic() + timeout
+
+    while process.poll() is None:
+        if (should_cancel and should_cancel()) or time.monotonic() > deadline:
+            process.kill()
+            return None
+
+        time.sleep(0.2)
+
+    return process.returncode
+
+
+def apply_wine_settings(
+    game: dict,
+    progress: Callable[[str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+) -> None:
     settings = game.get("wine_settings") or default_wine_settings()
     windows_version = settings.get("windows_version", DEFAULT_WINDOWS_VERSION)
+
+    def say(message: str) -> None:
+        if progress:
+            progress(message)
+
+    def cancelled() -> bool:
+        return bool(should_cancel and should_cancel())
 
     prefix = wine_prefix_path(game)
     prefix.mkdir(parents=True, exist_ok=True)
 
     env = wine_env_for_game(game)
+    # Gecko/Mono telepítő felugró ablakok nélkül; a prefix architektúráját
+    # csak létrehozáskor szabad megadni (meglévő prefixnél hibát okozna).
+    boot_env = dict(env, WINEDLLOVERRIDES="mscoree,mshtml=", WINEDEBUG="-all")
+    new_prefix = not (prefix / "system.reg").exists()
+    arch = settings.get("arch")
+
+    if new_prefix and arch in ("win32", "win64"):
+        boot_env["WINEARCH"] = arch
+
+    say("A Wine-prefix létrehozása...")
 
     try:
-        subprocess.run(
-            ["wineboot", "--init"],
-            env=env,
-            check=False,
-            capture_output=True,
-            timeout=120,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
+        _run(["wineboot", "--init"], boot_env, 120, should_cancel)
+    except OSError as error:
         logger.warning("Nem sikerült előkészíteni a Wine-prefixet: %s", error)
         return
 
+    # A prefix registry-fájljai csak a wineserver kilépésekor íródnak ki.
+    wait_for_prefix_processes(game, timeout=60)
+
+    if cancelled():
+        return
+
+    say("Windows-verzió beállítása...")
+    _set_windows_version(env, windows_version)
+
+    for entry in settings.get("registry") or []:
+        key, name = entry.get("key"), entry.get("name")
+
+        if not key or not name:
+            continue
+
+        _run(
+            ["wine", "reg", "add", key, "/v", str(name), "/t",
+             entry.get("type", "REG_SZ"), "/d", str(entry.get("value", "")), "/f"],
+            dict(env, WINEDEBUG="-all"), 60, should_cancel,
+        )
+
+    for relative, content in (settings.get("files") or {}).items():
+        target = (prefix / "drive_c" / relative).resolve()
+
+        if not target.is_relative_to((prefix / "drive_c").resolve()):
+            logger.warning("A profil fájlja a prefixen kívülre mutat, kihagyva: %s", relative)
+            continue
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(str(content), encoding="utf-8")
+
+    wait_for_prefix_processes(game, timeout=60)
+
+    verbs = [str(verb) for verb in settings.get("winetricks") or []]
+
+    if verbs and not cancelled():
+        if shutil.which("winetricks") is None:
+            logger.warning("A winetricks nincs telepítve, a komponensek kimaradtak: %s", verbs)
+            raise RuntimeError("A winetricks nincs telepítve, ezért a profil komponensei kimaradtak.")
+
+        say("Komponensek telepítése (winetricks): " + ", ".join(verbs[:4])
+            + (" ..." if len(verbs) > 4 else "") + "\nEz percekig is eltarthat.")
+        code = _run(["winetricks", "-q", *verbs], env, 3600, should_cancel)
+
+        if code not in (0, None):
+            raise RuntimeError(
+                f"A winetricks hibával állt le (kód: {code}). A prefix használható, "
+                "de egyes komponensek hiányozhatnak."
+            )
+
+
+def _set_windows_version(env: dict, windows_version: str) -> None:
     for flag in ("-v", "/v"):
         try:
             result = subprocess.run(
@@ -94,12 +209,76 @@ def apply_wine_settings(game: dict) -> None:
     )
 
 
+def _gamescope_binary() -> str | None:
+    # Debianon a /usr/games gyakran nincs benne a PATH-ban (pl. menüből indított alkalmazásnál).
+    return shutil.which("gamescope") or (
+        "/usr/games/gamescope" if os.access("/usr/games/gamescope", os.X_OK) else None
+    )
+
+
+def _screen_size() -> tuple[int, int]:
+    """Az elsődleges kijelző mérete; ha nem derül ki, 1920x1080."""
+
+    try:
+        from PySide6.QtGui import QGuiApplication
+
+        screen = QGuiApplication.primaryScreen()
+
+        if screen is not None:
+            size = screen.size() * screen.devicePixelRatio()
+            return int(size.width()), int(size.height())
+    except Exception as error:  # nincs Qt vagy nincs futó alkalmazás
+        logger.debug("A kijelző mérete nem derült ki: %s", error)
+
+    return 1920, 1080
+
+
+def gamescope_prefix(settings: dict) -> list[str]:
+    """
+    Wayland alatt az XWayland nem vált képernyőfelbontást, ezért a régi, kis
+    felbontású játék a sarokba kerülne. A gamescope a játék képét (képarányt
+    megtartva, oldalt fekete sávval) a teljes képernyőre skálázza. Csak akkor
+    él, ha be van kapcsolva és telepítve van.
+    """
+
+    binary = _gamescope_binary()
+
+    if not settings.get("gamescope") or binary is None:
+        return []
+
+    width, _, height = str(settings.get("resolution", DEFAULT_RESOLUTION)).partition("x")
+
+    if not (width.isdigit() and height.isdigit()):
+        return []
+
+    # A -W/-H nélkül a gamescope kimenete a játék saját méretével egyezne, vagyis nem nagyítana.
+    screen_w, screen_h = _screen_size()
+
+    return [
+        binary, "-f",
+        "-w", width, "-h", height,
+        "-W", str(screen_w), "-H", str(screen_h),
+        "-S", "fit",
+        "--",
+    ]
+
+
+# A gamescope addig fut, amíg a gyerekfolyamatai élnek. A játék kilépése után a prefix
+# wineserver-je / winedevice.exe-je még életben marad, ezért a gamescope-ablak
+# "nem válaszol" állapotban beragadna. Ezért a játék után leállítjuk a prefix Wine-folyamatait.
+_GAMESCOPE_CHILD_SCRIPT = 'wine "$1"; wineserver -k'
+
+
 def build_wine_command(game: dict, executable_path: str) -> list[str]:
     settings = game.get("wine_settings") or default_wine_settings()
     resolution = settings.get("resolution", DEFAULT_RESOLUTION)
+    scaler = gamescope_prefix(settings)
 
     if settings.get("fullscreen"):
         # Virtuális asztal nélkül: a játék a saját teljes képernyős módját használja.
+        if scaler:
+            return [*scaler, "sh", "-c", _GAMESCOPE_CHILD_SCRIPT, "sh", executable_path]
+
         return ["wine", executable_path]
 
     return [
@@ -115,7 +294,14 @@ def build_wine_exec_string(game: dict, executable_path: str, quote) -> str:
     resolution = settings.get("resolution", DEFAULT_RESOLUTION)
     prefix = wine_prefix_path(game)
 
-    if settings.get("fullscreen"):
+    scaler = " ".join(gamescope_prefix(settings))
+    scaler = f"{scaler} " if scaler else ""
+
+    if settings.get("fullscreen") and scaler:
+        # A .desktop Exec idézőjelezésében a $ jelet külön kell escape-elni.
+        script = quote(_GAMESCOPE_CHILD_SCRIPT).replace("$", "\\\\$")
+        command = f"{scaler}sh -c {script} sh {quote(executable_path)}"
+    elif settings.get("fullscreen"):
         command = f"wine {quote(executable_path)}"
     else:
         command = (
@@ -123,7 +309,26 @@ def build_wine_exec_string(game: dict, executable_path: str, quote) -> str:
             f"{quote(executable_path)}"
         )
 
-    return f'env WINEPREFIX={quote(str(prefix))} {command}'
+    env_parts = [f"WINEPREFIX={quote(str(prefix))}"]
+    env_parts += [f"{key}={quote(value)}" for key, value in wine_extra_env(game).items()]
+
+    return f"env {' '.join(env_parts)} {command}"
+
+
+def mark_drive_as_cdrom(game: dict, letter: str = "r") -> None:
+    """A prefix ISO-meghajtóját (R:) CD-ROM típusúnak jelöli (lemezellenőrzésekhez)."""
+
+    try:
+        subprocess.run(
+            ["wine", "reg", "add", r"HKLM\Software\Wine\Drives", "/v", f"{letter}:",
+             "/t", "REG_SZ", "/d", "cdrom", "/f"],
+            env=dict(wine_env_for_game(game), WINEDEBUG="-all"),
+            check=False,
+            capture_output=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        logger.warning("A D: meghajtó CD-ROM jelölése nem sikerült: %s", error)
 
 
 def start_wine_installer(game: dict, installer_path: str) -> subprocess.Popen:

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QComboBox,
 )
 
-from apps.core.wine_settings import default_wine_settings
+from apps.core.wine_profiles import profile_choices, settings_for_profile, suggest_profile
 
 
 class IntroPage(QWizardPage):
@@ -66,6 +66,17 @@ class GameDataPage(QWizardPage):
         self.wine_hint_label.setWordWrap(True)
         self.wine_hint_label.hide()
 
+        self.profile_combo = QComboBox()
+
+        for profile_id, label in profile_choices():
+            self.profile_combo.addItem(label, profile_id)
+
+        self.profile_label = QLabel("Wine-profil:")
+        self._profile_manually_set = False
+        self.profile_combo.activated.connect(self._mark_profile_manually_set)
+        self.profile_combo.hide()
+        self.profile_label.hide()
+
         self.installer_checkbox = QCheckBox(
             "Ez egy telepítő - telepítés után keresse meg a valódi játékot"
         )
@@ -97,12 +108,39 @@ class GameDataPage(QWizardPage):
         layout.addRow("Ikonfájl:", icon_row)
         layout.addRow("Indítási típus:", self.runner_combo)
 
+        layout.addRow(self.profile_label, self.profile_combo)
         layout.addRow("", self.wine_hint_label)
         layout.addRow("", self.installer_checkbox)
 
         self.setLayout(layout)
 
         self.executable_edit.textChanged.connect(self._maybe_auto_select_wine)
+        self.name_edit.textChanged.connect(self._maybe_suggest_profile)
+        self.runner_combo.currentIndexChanged.connect(self._update_profile_visibility)
+
+    def _mark_profile_manually_set(self, _index):
+        self._profile_manually_set = True
+
+    def _update_profile_visibility(self, *_args):
+        is_wine = self.runner_combo.currentData() == "wine"
+        self.profile_combo.setVisible(is_wine)
+        self.profile_label.setVisible(is_wine)
+        self._maybe_suggest_profile()
+
+    def _maybe_suggest_profile(self, *_args):
+        if self._profile_manually_set:
+            return
+
+        suggested = suggest_profile(
+            self.name_edit.text(), Path(self.executable_edit.text().strip()).name
+        )
+        index = self.profile_combo.findData(suggested)
+
+        if index != -1:
+            self.profile_combo.setCurrentIndex(index)
+
+    def is_iso(self) -> bool:
+        return self.executable_edit.text().strip().lower().endswith(".iso")
 
 
     def _mark_runner_manually_set(self, _index):
@@ -114,7 +152,7 @@ class GameDataPage(QWizardPage):
         if self._runner_manually_set:
             return
 
-        if text.strip().lower().endswith(".exe"):
+        if text.strip().lower().endswith((".exe", ".iso")):
             wine_index = self.runner_combo.findData("wine")
 
             if wine_index != -1:
@@ -131,14 +169,14 @@ class GameDataPage(QWizardPage):
         executable = self.executable_edit.text().strip()
         is_wine_exe = (
             self.runner_combo.currentData() == "wine"
-            and executable.lower().endswith(".exe")
+            and executable.lower().endswith((".exe", ".iso"))
         )
 
         was_hidden = self.installer_checkbox.isHidden()
         self.installer_checkbox.setVisible(is_wine_exe)
 
         if is_wine_exe and was_hidden:
-            looks_like_installer = bool(
+            looks_like_installer = executable.lower().endswith(".iso") or bool(
                 re.search(r"(setup|install|telep)", Path(executable).name, re.IGNORECASE)
             )
             self.installer_checkbox.setChecked(looks_like_installer)
@@ -266,8 +304,16 @@ class AddGameWizard(QWizard):
         }
 
         if game_type == "wine":
-            game_data["wine_settings"] = default_wine_settings()
+            game_data["wine_settings"] = settings_for_profile(
+                self.game_data_page.profile_combo.currentData()
+            )
             game_data["is_installer"] = self.game_data_page.installer_checkbox.isChecked()
+
+            if self.game_data_page.is_iso():
+                # ISO-ból telepítés: a lemezkép útvonalát külön is eltároljuk,
+                # hogy a játék később (lemezellenőrzéshez) újra felcsatolható legyen.
+                game_data["iso_path"] = game_data["executable_path"]
+                game_data["is_installer"] = True
 
         return game_data
 

@@ -1,0 +1,131 @@
+"""
+Retro Game Launcher - játékonkénti Wine-profilok
+
+Egy profil egy játék (vagy játékcsalád) Wine-beállításait írja le: a prefix
+architektúráját, a Windows-verziót, a winetricks-komponenseket, a
+regisztrybejegyzéseket, a környezeti változókat és a prefixbe másolandó
+fájlokat. A profil a játék "wine_settings" mezőjébe másolódik, így utólag
+játékonként szabadon módosítható (games.json).
+
+A profilok a Games/ mappában lévő leírásokból (Crysis, Harry Potter, DCCD002)
+készültek, ThinkPad-on és más gépeken szerzett tapasztalatok alapján. A
+Lenovo LOQ-n ezek kiindulópontok: ha valami nem megy, itt (vagy a játék
+wine_settings mezőjében) kell finomítani.
+
+Támogatott kulcsok (mind elhagyható):
+  windows_version  winecfg verzió azonosító (win95, winxp, win7, win10 ...)
+  resolution       ablakos felbontás ("1024x768")
+  fullscreen       True: virtuális asztal nélkül indul
+  arch             "win32" vagy "win64" (csak a prefix létrehozásakor számít)
+  winetricks       winetricks-komponensek listája
+  registry         [{"key": "HKCU\\...", "name": "...", "value": "...", "type": "REG_SZ"}]
+  env              extra környezeti változók
+  files            {"drive_c-hez viszonyított útvonal": "tartalom"}
+  disable_sync     True: WINEESYNC=0 és WINEFSYNC=0
+  prime_offload    True: az NVIDIA dGPU használata hibrid grafikán (PRIME)
+  gamescope        True: a játék képét gamescope-pal skálázza teljes képernyőre
+                   (Wayland alatt kell a kis felbontású játékoknak; a "resolution"
+                   a játék saját felbontása)
+"""
+
+from __future__ import annotations
+
+import copy
+
+
+DEFAULT_PROFILE_ID = "default"
+
+
+# D3DX9 összes kiadása, ahogy a Harry Potter / DCCD002 leírás is használja.
+_D3DX9_ALL = [f"d3dx9_{n}" for n in range(24, 44)]
+
+
+PROFILES: dict[str, dict] = {
+    "default": {
+        "label": "Általános (Windows 7)",
+        "match": [],
+        "settings": {
+            "windows_version": "win7",
+            "resolution": "1024x768",
+        },
+    },
+    "dccd002": {
+        "label": "DCCD002 (ISO, 32 bites)",
+        "match": ["dccd002"],
+        "settings": {
+            "windows_version": "win10",
+            "resolution": "1024x768",
+            "arch": "win32",
+            # A nfo szerint kompatibilitási mód nélkül van hang és MIDI is,
+            # Win95 módban nincs MIDI - ezért marad a Win10.
+            "winetricks": _D3DX9_ALL + ["dplay", "dinput", "dinput8", "vcrun6"],
+        },
+    },
+    "harry-potter": {
+        "label": "Harry Potter (Windows XP, OpenGL ddraw)",
+        "match": ["harry potter", "harry-potter"],
+        "settings": {
+            "windows_version": "winxp",
+            "resolution": "1024x768",
+            "fullscreen": True,
+            "gamescope": True,
+            "winetricks": _D3DX9_ALL,
+            "registry": [
+                {
+                    "key": r"HKCU\Software\Wine\Direct3D",
+                    "name": "DirectDrawRenderer",
+                    "value": "opengl",
+                    "type": "REG_SZ",
+                },
+            ],
+        },
+    },
+    "crysis": {
+        "label": "Crysis (64 bit, Esync/Fsync nélkül)",
+        "match": ["crysis"],
+        "settings": {
+            "windows_version": "winxp",
+            "resolution": "1920x1080",
+            "fullscreen": True,
+            "arch": "win64",
+            # A leírás szerint ez kritikus volt a játék indításához.
+            "disable_sync": True,
+            "prime_offload": True,
+            "env": {"SDL_VIDEODRIVER": "x11"},
+            "winetricks": [
+                "d3dx9", "d3dcompiler_43", "d3dcompiler_47", "dinput8",
+                "vcrun2010", "vcrun2012", "vcrun2013", "vcrun2015",
+                "xinput",
+            ],
+            "files": {"dxvk.conf": "d3d9.maxAvailableMemory = 8192\n"},
+        },
+    },
+}
+
+
+def profile_choices() -> list[tuple[str, str]]:
+    """(azonosító, felirat) párok a felületnek."""
+
+    return [(profile_id, profile["label"]) for profile_id, profile in PROFILES.items()]
+
+
+def settings_for_profile(profile_id: str | None) -> dict:
+    """A profil beállításainak másolata (a játék saját példánya)."""
+
+    profile = PROFILES.get(profile_id or DEFAULT_PROFILE_ID, PROFILES[DEFAULT_PROFILE_ID])
+    settings = copy.deepcopy(profile["settings"])
+    settings["profile"] = profile_id if profile_id in PROFILES else DEFAULT_PROFILE_ID
+
+    return settings
+
+
+def suggest_profile(*texts: str) -> str:
+    """A játék nevéből / fájlnevéből tippel profilt; nincs találat esetén az alapértelmezett."""
+
+    haystack = " ".join(texts).lower()
+
+    for profile_id, profile in PROFILES.items():
+        if any(keyword in haystack for keyword in profile["match"]):
+            return profile_id
+
+    return DEFAULT_PROFILE_ID

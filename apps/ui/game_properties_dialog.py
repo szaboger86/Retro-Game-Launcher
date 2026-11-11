@@ -137,6 +137,16 @@ class GamePropertiesDialog(QDialog):
             self.launch_type_edit.text().strip().lower() == "wine"
         )
 
+        self.gamescope_checkbox = QCheckBox(
+            "Skálázás teljes képernyőre (gamescope, Wayland alatt kis felbontású játékhoz)"
+        )
+        self.gamescope_checkbox.setChecked(
+            bool((game.get("wine_settings") or {}).get("gamescope"))
+        )
+        self.gamescope_checkbox.setVisible(
+            self.launch_type_edit.text().strip().lower() == "wine"
+        )
+
         self.icon_preview = IconPreview()
         self.icon_preview.clicked.connect(self._choose_icon)
 
@@ -184,6 +194,7 @@ class GamePropertiesDialog(QDialog):
         form_layout.addRow("Elérési út:", executable_layout)
         form_layout.addRow("", self.rescan_executable_button)
         form_layout.addRow("", self.fullscreen_checkbox)
+        form_layout.addRow("", self.gamescope_checkbox)
 
         main_layout.addLayout(form_layout)
 
@@ -230,6 +241,7 @@ class GamePropertiesDialog(QDialog):
         if self.fullscreen_checkbox.isVisible() or self.launch_type_edit.text().strip().lower() == "wine":
             wine_settings = dict(updated_game.get("wine_settings") or {})
             wine_settings["fullscreen"] = self.fullscreen_checkbox.isChecked()
+            wine_settings["gamescope"] = self.gamescope_checkbox.isChecked()
             updated_game["wine_settings"] = wine_settings
 
         # Az indítás típusát szándékosan nem módosítjuk.

@@ -14,15 +14,25 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from apps.core.iso_mount import (
+    IsoMountError,
+    find_installer,
+    link_cdrom_drive,
+    mount_iso,
+    mount_point_for,
+)
 from apps.core.logger import get_logger
 from apps.core.wine_game_finder import snapshot_exe_files
 from apps.core.wine_settings import (
+    _slugify,
     apply_wine_settings,
+    mark_drive_as_cdrom,
     start_wine_installer,
     wait_for_prefix_processes,
     wine_env_for_game,
     wine_prefix_path,
 )
+
 
 
 logger = get_logger(__name__)
@@ -44,6 +54,16 @@ class _WineWorker(QThread):
 
         self.files_before: set[Path] = set()
         self.cancelled_result = False
+
+    def _mount_iso_and_find_installer(self, iso_path: str) -> str | None:
+        mount_dir = mount_iso(iso_path, mount_point_for(_slugify(self._game.get("name", "game"))))
+        prefix = wine_prefix_path(self._game)
+
+        link_cdrom_drive(prefix, mount_dir)
+        mark_drive_as_cdrom(self._game)
+
+        installer = find_installer(mount_dir)
+        return str(installer) if installer else None
 
     def cancel(self) -> None:
         self._cancelled = True
@@ -67,7 +87,11 @@ class _WineWorker(QThread):
         self.status.emit("A Wine-prefix előkészítése... (ez eltarthat egy ideig)")
 
         try:
-            apply_wine_settings(self._game)
+            apply_wine_settings(
+                self._game,
+                progress=self.status.emit,
+                should_cancel=lambda: self._cancelled,
+            )
         except Exception as error:
             logger.warning("A Wine-beállítások előkészítése nem sikerült: %s", error)
             self.prepare_failed.emit(str(error))
@@ -75,6 +99,22 @@ class _WineWorker(QThread):
         if self._installer_path is None or self._cancelled:
             self.cancelled_result = self._cancelled
             return
+
+        if self._installer_path.lower().endswith(".iso"):
+            self.status.emit("Az ISO felcsatolása...")
+
+            try:
+                self._installer_path = self._mount_iso_and_find_installer(self._installer_path)
+            except IsoMountError as error:
+                self.prepare_failed.emit(str(error))
+                return
+
+            if self._installer_path is None:
+                self.prepare_failed.emit(
+                    "Az ISO felcsatolva (R: meghajtó), de nem találtam rajta telepítőt. "
+                    "Indítsd kézzel a Tulajdonságok ablakból."
+                )
+                return
 
         self.files_before = snapshot_exe_files(wine_prefix_path(self._game))
 
