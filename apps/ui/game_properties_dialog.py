@@ -131,6 +131,11 @@ class GamePropertiesDialog(QDialog):
             self.launch_type_edit.text().strip().lower() == "wine"
         )
 
+        self.prefix_label = QLabel(f"Wine-prefix (itt van a telepített játék):\n{wine_prefix_path(game)}")
+        self.prefix_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.prefix_label.setWordWrap(True)
+        self.prefix_label.setVisible(self.launch_type_edit.text().strip().lower() == "wine")
+
         self.winecfg_button = QPushButton("Wine-konfiguráció megnyitása (winecfg)")
         self.winecfg_button.clicked.connect(self._open_winecfg)
         self.winecfg_button.setVisible(
@@ -215,6 +220,7 @@ class GamePropertiesDialog(QDialog):
         form_layout.addRow("Elérési út:", executable_layout)
         form_layout.addRow("", self.rescan_executable_button)
         form_layout.addRow("", self.winecfg_button)
+        form_layout.addRow("", self.prefix_label)
         form_layout.addRow("", self.fullscreen_checkbox)
         form_layout.addRow("", self.gamescope_checkbox)
         form_layout.addRow("Játék felbontása:", self.resolution_combo)

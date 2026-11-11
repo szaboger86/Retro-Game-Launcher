@@ -1,4 +1,7 @@
-from PySide6.QtCore import QTimer
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -15,6 +18,8 @@ from PySide6.QtWidgets import (
 )
 
 from apps.core import midi_service
+from apps.core.game_store import APP_DATA_DIR
+from apps.core.wine_settings import WINE_PREFIXES_DIR
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
 from apps.core.system_packages import install_packages_in_terminal
 
@@ -52,7 +57,7 @@ class SettingsDialog(QDialog):
 
         self.pages = QStackedWidget()
 
-        self._add_category("Általános", _placeholder_page("Általános beállítások később kerülnek ide."))
+        self._add_category("Általános", self._build_general_page())
         self._add_category("Megjelenés", self._build_appearance_page())
         self._add_category("Hang", self._build_sound_page())
         self._add_category(
@@ -105,6 +110,48 @@ class SettingsDialog(QDialog):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.addWidget(view_box)
+        layout.addStretch()
+
+        return page
+
+    def _build_general_page(self) -> QWidget:
+        def path_row(title: str, path) -> QWidget:
+            row = QWidget()
+            row_layout = QVBoxLayout(row)
+            row_layout.setContentsMargins(0, 0, 0, 6)
+
+            label = QLabel(f"<b>{title}</b><br>{path}")
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            label.setWordWrap(True)
+
+            button = QPushButton("Mappa megnyitása")
+            button.clicked.connect(
+                lambda: (
+                    Path(path).mkdir(parents=True, exist_ok=True),
+                    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))),
+                )
+            )
+
+            row_layout.addWidget(label)
+            row_layout.addWidget(button)
+            return row
+
+        box = QGroupBox("Hova kerülnek a játékok és az adatok?")
+        box_layout = QVBoxLayout(box)
+        box_layout.addWidget(path_row("Wine-prefixek (telepített játékok, mentések)", WINE_PREFIXES_DIR))
+        box_layout.addWidget(path_row("Felcsatolt lemezképek (ISO)", APP_DATA_DIR / "mounts"))
+        box_layout.addWidget(path_row("A launcher adatai (játéklista, beállítások)", APP_DATA_DIR))
+
+        note = QLabel(
+            "Egy telepített játék a prefixén belül a drive_c mappában van "
+            "(pl. drive_c/Program Files (x86))."
+        )
+        note.setWordWrap(True)
+        box_layout.addWidget(note)
+
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(box)
         layout.addStretch()
 
         return page
