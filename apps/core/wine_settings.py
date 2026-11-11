@@ -172,6 +172,9 @@ def apply_wine_settings(
     verbs = [str(verb) for verb in settings.get("winetricks") or []]
 
     if verbs and not cancelled():
+        verbs = _known_winetricks_verbs(verbs)
+
+    if verbs and not cancelled():
         if shutil.which("winetricks") is None:
             logger.warning("A winetricks nincs telepítve, a komponensek kimaradtak: %s", verbs)
             raise RuntimeError("A winetricks nincs telepítve, ezért a profil komponensei kimaradtak.")
@@ -185,6 +188,35 @@ def apply_wine_settings(
                 f"A winetricks hibával állt le (kód: {code}). A prefix használható, "
                 "de egyes komponensek hiányozhatnak."
             )
+
+
+def _known_winetricks_verbs(verbs: list[str]) -> list[str]:
+    """
+    Kiszűri a winetricks által nem ismert komponenseket, mert egyetlen ismeretlen
+    név az egész telepítést megbuktatná.
+    """
+
+    if shutil.which("winetricks") is None:
+        return verbs
+
+    try:
+        result = subprocess.run(
+            ["winetricks", "list-all"], capture_output=True, text=True, timeout=60
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return verbs
+
+    known = {line.split()[0] for line in result.stdout.splitlines() if line.strip()}
+
+    if not known:
+        return verbs
+
+    unknown = [verb for verb in verbs if verb not in known]
+
+    if unknown:
+        logger.warning("Ismeretlen winetricks-komponensek kihagyva: %s", unknown)
+
+    return [verb for verb in verbs if verb in known]
 
 
 def _set_windows_version(env: dict, windows_version: str) -> None:

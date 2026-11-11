@@ -1,86 +1,133 @@
-import re
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QFormLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QRadioButton,
     QVBoxLayout,
+    QWidget,
     QWizard,
     QWizardPage,
-    QWidget,
-    QComboBox,
 )
 
+from apps.core.iso_mount import IsoMountError, find_installer, mount_iso, mount_point_for, unmount_iso
 from apps.core.wine_profiles import profile_choices, settings_for_profile, suggest_profile
+from apps.core.wine_settings import _slugify
 
 
-class IntroPage(QWizardPage):
+# A varázsló első oldalán választható játéktípusok:
+# (azonosító, cím, leírás)
+GAME_KINDS = [
+    (
+        "standalone",
+        "Önálló exe",
+        "Telepítés nélkül futtatható játék (natív Linux program vagy Windows .exe).",
+    ),
+    (
+        "installer",
+        "Telepítős játék",
+        "Telepítőt kell lefuttatni (pl. Need for Speed .iso, 3D Ultra Pinball .exe). "
+        "A telepítés után a launcher megkeresi a valódi játékot.",
+    ),
+    (
+        "cd",
+        "Játék CD",
+        "A lemezkép (.iso) felcsatolódik, a lemezen lévő program a megfelelő "
+        "Wine-profillal indul (pl. DCCD002).",
+    ),
+    (
+        "dosbox",
+        "DOSBox",
+        "DOS-os játék, amit DOSBox futtat (többnyire .exe).",
+    ),
+]
+
+
+class TypePage(QWizardPage):
+    """1. oldal: milyen játékot szeretnél hozzáadni?"""
+
     def __init__(self, parent=None):
         super().__init__(parent)
 
         self.setTitle("Új játék hozzáadása")
-        self.setSubTitle("Ez a varázsló segít új játékot felvenni a launcher listájába.")
+        self.setSubTitle("Milyen játékot szeretnél felvenni?")
 
-        label = QLabel(
-            "A játék a launcher saját listájába kerül.\n\n"
-            "A befejezésnél külön eldöntheted, hogy szeretnél-e "
-            "Linux alkalmazásmenübe kerülő indítóikont is létrehozni."
-        )
-        label.setWordWrap(True)
+        self._group = QButtonGroup(self)
+        self._buttons: dict[str, QRadioButton] = {}
 
         layout = QVBoxLayout()
-        layout.addWidget(label)
+
+        for kind, title, description in GAME_KINDS:
+            button = QRadioButton(title)
+            button.setStyleSheet("font-weight: bold;")
+            self._group.addButton(button)
+            self._buttons[kind] = button
+
+            description_label = QLabel(description)
+            description_label.setWordWrap(True)
+            description_label.setContentsMargins(24, 0, 0, 8)
+
+            layout.addWidget(button)
+            layout.addWidget(description_label)
+
+        layout.addStretch()
         self.setLayout(layout)
+
+        self._buttons["standalone"].setChecked(True)
+
+    def selected_kind(self) -> str:
+        for kind, button in self._buttons.items():
+            if button.isChecked():
+                return kind
+
+        return "standalone"
 
 
 class GameDataPage(QWizardPage):
+    """2. oldal: a játék adatai; a mezők a választott típustól függnek."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
 
         self.setTitle("Játék adatai")
-        self.setSubTitle("Add meg a játék nevét, indítófájlját, ikonját és indítási típusát.")
 
         self.name_edit = QLineEdit()
         self.executable_edit = QLineEdit()
+        self.disc_exe_edit = QLineEdit()
         self.icon_edit = QLineEdit()
 
         self.runner_combo = QComboBox()
         self.runner_combo.addItem("Natív / közvetlen indítás", "native")
-        self.runner_combo.addItem("DOSBox", "dosbox")
         self.runner_combo.addItem("Wine", "wine")
         self.runner_combo.addItem("Egyedi parancs", "custom")
 
         self._runner_manually_set = False
         self.runner_combo.activated.connect(self._mark_runner_manually_set)
 
-        self.wine_hint_label = QLabel(
-            "Windows-os (.exe) játéknál a Wine indítás automatikusan "
-            "beállításra kerül, a szükséges beállításokkal együtt - "
-            "ezzel nem kell külön foglalkoznod."
-        )
-        self.wine_hint_label.setWordWrap(True)
-        self.wine_hint_label.hide()
-
         self.profile_combo = QComboBox()
 
         for profile_id, label in profile_choices():
             self.profile_combo.addItem(label, profile_id)
 
-        self.profile_label = QLabel("Wine-profil:")
         self._profile_manually_set = False
         self.profile_combo.activated.connect(self._mark_profile_manually_set)
-        self.profile_combo.hide()
-        self.profile_label.hide()
 
-        self.installer_checkbox = QCheckBox(
-            "Ez egy telepítő - telepítés után keresse meg a valódi játékot"
-        )
-        self.installer_checkbox.hide()
+        self.hint_label = QLabel()
+        self.hint_label.setWordWrap(True)
+
+        self.executable_label = QLabel()
+        self.disc_exe_label = QLabel("Indítófájl a lemezen:")
+        self.runner_label = QLabel("Indítási típus:")
+        self.profile_label = QLabel("Wine-profil:")
 
         executable_button = QPushButton("Tallózás…")
         executable_button.clicked.connect(self._browse_executable)
@@ -89,45 +136,92 @@ class GameDataPage(QWizardPage):
         icon_button.clicked.connect(self._browse_icon)
 
         executable_row = QWidget()
-        executable_layout = QVBoxLayout()
+        executable_layout = QVBoxLayout(executable_row)
         executable_layout.setContentsMargins(0, 0, 0, 0)
         executable_layout.addWidget(self.executable_edit)
         executable_layout.addWidget(executable_button)
-        executable_row.setLayout(executable_layout)
 
         icon_row = QWidget()
-        icon_layout = QVBoxLayout()
+        icon_layout = QVBoxLayout(icon_row)
         icon_layout.setContentsMargins(0, 0, 0, 0)
         icon_layout.addWidget(self.icon_edit)
         icon_layout.addWidget(icon_button)
-        icon_row.setLayout(icon_layout)
 
-        layout = QFormLayout()
-        layout.addRow("Játék neve:", self.name_edit)
-        layout.addRow("Indítófájl:", executable_row)
-        layout.addRow("Ikonfájl:", icon_row)
-        layout.addRow("Indítási típus:", self.runner_combo)
+        self.form = QFormLayout()
+        self.form.addRow("Játék neve:", self.name_edit)
+        self.form.addRow(self.executable_label, executable_row)
+        self.form.addRow(self.disc_exe_label, self.disc_exe_edit)
+        self.form.addRow("Ikonfájl:", icon_row)
+        self.form.addRow(self.runner_label, self.runner_combo)
+        self.form.addRow(self.profile_label, self.profile_combo)
+        self.form.addRow("", self.hint_label)
 
-        layout.addRow(self.profile_label, self.profile_combo)
-        layout.addRow("", self.wine_hint_label)
-        layout.addRow("", self.installer_checkbox)
+        self.setLayout(self.form)
 
-        self.setLayout(layout)
-
-        self.executable_edit.textChanged.connect(self._maybe_auto_select_wine)
+        self.executable_edit.textChanged.connect(self._on_executable_changed)
         self.name_edit.textChanged.connect(self._maybe_suggest_profile)
-        self.runner_combo.currentIndexChanged.connect(self._update_profile_visibility)
 
-    def _mark_profile_manually_set(self, _index):
-        self._profile_manually_set = True
+    # --- a típus alapján igazított oldal -------------------------------
 
-    def _update_profile_visibility(self, *_args):
-        is_wine = self.runner_combo.currentData() == "wine"
+    def kind(self) -> str:
+        return self.wizard().type_page.selected_kind()
+
+    def initializePage(self) -> None:
+        kind = self.kind()
+
+        labels = {
+            "standalone": ("Indítófájl:", "Ha .exe-t választasz, a Wine automatikusan beállításra kerül."),
+            "installer": (
+                "Telepítő (.exe vagy .iso):",
+                "A telepítő a játék saját Wine-prefixében fut. Telepítés után a launcher "
+                "megkeresi a játék .exe fájlját.",
+            ),
+            "cd": (
+                "Lemezkép (.iso):",
+                "Az ISO indításkor felcsatolódik (R: meghajtó), és a lemezen lévő program "
+                "indul. A lemezen lévő indítófájlt a launcher megpróbálja kitalálni.",
+            ),
+            "dosbox": ("Indítófájl (DOS):", "A játékot a DOSBox futtatja."),
+        }
+        label, hint = labels[kind]
+
+        self.setSubTitle(dict((k, t) for k, t, _d in GAME_KINDS)[kind] + " - add meg a játék adatait.")
+        self.executable_label.setText(label)
+        self.hint_label.setText(hint)
+
+        is_standalone = kind == "standalone"
+        self.runner_label.setVisible(is_standalone)
+        self.runner_combo.setVisible(is_standalone)
+        self.disc_exe_label.setVisible(kind == "cd")
+        self.disc_exe_edit.setVisible(kind == "cd")
+
+        self._update_profile_visibility()
+
+    def runner(self) -> str:
+        kind = self.kind()
+
+        if kind in ("installer", "cd"):
+            return "wine"
+
+        if kind == "dosbox":
+            return "dosbox"
+
+        return self.runner_combo.currentData()
+
+    def _update_profile_visibility(self) -> None:
+        is_wine = self.runner() == "wine"
         self.profile_combo.setVisible(is_wine)
         self.profile_label.setVisible(is_wine)
         self._maybe_suggest_profile()
 
-    def _maybe_suggest_profile(self, *_args):
+    def _mark_runner_manually_set(self, _index) -> None:
+        self._runner_manually_set = True
+        self._update_profile_visibility()
+
+    def _mark_profile_manually_set(self, _index) -> None:
+        self._profile_manually_set = True
+
+    def _maybe_suggest_profile(self, *_args) -> None:
         if self._profile_manually_set:
             return
 
@@ -139,59 +233,59 @@ class GameDataPage(QWizardPage):
         if index != -1:
             self.profile_combo.setCurrentIndex(index)
 
-    def is_iso(self) -> bool:
-        return self.executable_edit.text().strip().lower().endswith(".iso")
+    def _on_executable_changed(self, text: str) -> None:
+        text = text.strip()
 
+        if (
+            self.kind() == "standalone"
+            and not self._runner_manually_set
+            and text.lower().endswith(".exe")
+        ):
+            self.runner_combo.setCurrentIndex(self.runner_combo.findData("wine"))
+            self._update_profile_visibility()
 
-    def _mark_runner_manually_set(self, _index):
-        self._runner_manually_set = True
-        self.wine_hint_label.hide()
-        self._update_installer_checkbox()
+        self._maybe_suggest_profile()
 
-    def _maybe_auto_select_wine(self, text):
-        if self._runner_manually_set:
-            return
+        if self.kind() == "cd" and text.lower().endswith(".iso") and Path(text).is_file():
+            self._prefill_disc_executable(text)
 
-        if text.strip().lower().endswith((".exe", ".iso")):
-            wine_index = self.runner_combo.findData("wine")
+    def _prefill_disc_executable(self, iso_path: str) -> None:
+        """Ideiglenesen felcsatolja az ISO-t, és kitalálja a lemezen lévő indítófájlt."""
 
-            if wine_index != -1:
-                self.runner_combo.setCurrentIndex(wine_index)
-                self.wine_hint_label.show()
-        else:
-            self.wine_hint_label.hide()
+        probe = mount_point_for("_probe")
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
 
-        self._update_installer_checkbox()
+        try:
+            mounted = mount_iso(iso_path, probe)
+            found = find_installer(mounted)
 
-    def _update_installer_checkbox(self):
-        """Wine + .exe esetén megjelenik; telepítőnek tűnő fájlnévnél be is van pipálva."""
+            if found is not None and not self.disc_exe_edit.text().strip():
+                self.disc_exe_edit.setText(found.relative_to(mounted).as_posix())
+        except (IsoMountError, ValueError, OSError):
+            pass
+        finally:
+            unmount_iso(probe)
+            QApplication.restoreOverrideCursor()
 
-        executable = self.executable_edit.text().strip()
-        is_wine_exe = (
-            self.runner_combo.currentData() == "wine"
-            and executable.lower().endswith((".exe", ".iso"))
-        )
+    # --- tallózás --------------------------------------------------------
 
-        was_hidden = self.installer_checkbox.isHidden()
-        self.installer_checkbox.setVisible(is_wine_exe)
+    def _browse_executable(self) -> None:
+        kind = self.kind()
+        file_filter = "Minden fájl (*)"
 
-        if is_wine_exe and was_hidden:
-            looks_like_installer = executable.lower().endswith(".iso") or bool(
-                re.search(r"(setup|install|telep)", Path(executable).name, re.IGNORECASE)
-            )
-            self.installer_checkbox.setChecked(looks_like_installer)
+        if kind == "cd":
+            file_filter = "Lemezképek (*.iso);;Minden fájl (*)"
+        elif kind == "installer":
+            file_filter = "Telepítők és lemezképek (*.exe *.iso);;Minden fájl (*)"
 
-    def _browse_executable(self):
         file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Indítófájl kiválasztása",
-            str(Path.home()),
+            self, "Fájl kiválasztása", str(Path.home()), file_filter
         )
 
         if file_path:
             self.executable_edit.setText(file_path)
 
-    def _browse_icon(self):
+    def _browse_icon(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
             self,
             "Ikonfájl kiválasztása",
@@ -202,44 +296,52 @@ class GameDataPage(QWizardPage):
         if file_path:
             self.icon_edit.setText(file_path)
 
-    def validatePage(self):
+    # --- ellenőrzés ------------------------------------------------------
+
+    def validatePage(self) -> bool:
+        kind = self.kind()
         name = self.name_edit.text().strip()
-        executable_path = self.executable_edit.text().strip()
-        runner = self.runner_combo.currentData()
+        path = self.executable_edit.text().strip()
+        is_iso = path.lower().endswith(".iso")
+
+        def warn(title: str, text: str) -> bool:
+            QMessageBox.warning(self, title, text)
+            return False
 
         if not name:
-            QMessageBox.warning(
-                self,
-                "Hiányzó név",
-                "Add meg a játék nevét."
-            )
-            return False
+            return warn("Hiányzó név", "Add meg a játék nevét.")
 
-        if not executable_path:
-            QMessageBox.warning(
-                self,
-                "Hiányzó indítófájl",
-                "Válassz indítófájlt a játékhoz."
-            )
-            return False
+        if not path:
+            return warn("Hiányzó fájl", "Válassz fájlt a játékhoz.")
 
-        if not Path(executable_path).exists():
-            QMessageBox.warning(
-                self,
-                "Nem található indítófájl",
-                "A megadott indítófájl nem található."
-            )
-            return False
+        if not Path(path).exists():
+            return warn("Nem található fájl", "A megadott fájl nem található.")
 
-        if runner == "native" and executable_path.lower().endswith((".exe", ".bat", ".com")):
-            QMessageBox.warning(
-                self,
+        if kind == "cd":
+            if not is_iso:
+                return warn("Nem lemezkép", "A Játék CD típushoz .iso fájl kell.")
+
+            if not self.disc_exe_edit.text().strip():
+                return warn(
+                    "Hiányzó indítófájl",
+                    "Add meg, melyik fájl indítsa a játékot a lemezen (pl. DCCD002.exe).",
+                )
+
+        if kind in ("standalone", "dosbox") and is_iso:
+            return warn(
+                "Lemezkép",
+                "ISO-hoz válaszd a Telepítős játék vagy a Játék CD típust.",
+            )
+
+        if kind == "standalone" and (
+            self.runner() == "native" and path.lower().endswith((".exe", ".bat", ".com"))
+        ):
+            return warn(
                 "Gyanús indítási típus",
-                "DOS-os vagy Windows-os indítófájlt választottál, "
-                "de az indítási típus natívra van állítva.\n\n"
-                "DOS-os játékhoz válaszd a DOSBox típust."
+                "DOS-os vagy Windows-os indítófájlt választottál, de az indítási típus "
+                "natívra van állítva.\n\nWindows-os játékhoz válaszd a Wine, DOS-oshoz "
+                "a DOSBox típust.",
             )
-            return False
 
         return True
 
@@ -257,23 +359,17 @@ class FinishPage(QWizardPage):
         )
         label.setWordWrap(True)
 
-        self.create_menu_icon_checkbox = QCheckBox(
-            "Indítóikon létrehozása az alkalmazásmenübe"
-        )
+        self.create_menu_icon_checkbox = QCheckBox("Indítóikon létrehozása az alkalmazásmenübe")
         self.create_menu_icon_checkbox.setChecked(False)
 
-
-
-        self.create_desktop_icon_checkbox = QCheckBox(
-            "Asztali ikon létrehozása"
-        )
+        self.create_desktop_icon_checkbox = QCheckBox("Asztali ikon létrehozása")
         self.create_desktop_icon_checkbox.setChecked(False)
 
         layout = QVBoxLayout()
         layout.addWidget(label)
         layout.addWidget(self.create_menu_icon_checkbox)
-        self.setLayout(layout)
         layout.addWidget(self.create_desktop_icon_checkbox)
+        self.setLayout(layout)
 
 
 class AddGameWizard(QWizard):
@@ -282,38 +378,51 @@ class AddGameWizard(QWizard):
 
         self.setWindowTitle("Új játék hozzáadása")
 
-        self.intro_page = IntroPage()
+        self.type_page = TypePage()
         self.game_data_page = GameDataPage()
         self.finish_page = FinishPage()
 
-        self.addPage(self.intro_page)
+        self.addPage(self.type_page)
         self.addPage(self.game_data_page)
         self.addPage(self.finish_page)
 
         self.setOption(QWizard.NoBackButtonOnStartPage, True)
 
+    def kind(self) -> str:
+        return self.type_page.selected_kind()
+
     def get_game_data(self):
-        game_type = self.game_data_page.runner_combo.currentData()
+        page = self.game_data_page
+        kind = self.kind()
+        game_type = page.runner()
+        path = page.executable_edit.text().strip()
+        name = page.name_edit.text().strip()
 
         game_data = {
-            "name": self.game_data_page.name_edit.text().strip(),
-            "executable_path": self.game_data_page.executable_edit.text().strip(),
-            "icon_path": self.game_data_page.icon_edit.text().strip(),
+            "name": name,
+            "executable_path": path,
+            "icon_path": page.icon_edit.text().strip(),
             "type": game_type,
             "desktop_path": "",
         }
 
         if game_type == "wine":
-            game_data["wine_settings"] = settings_for_profile(
-                self.game_data_page.profile_combo.currentData()
-            )
-            game_data["is_installer"] = self.game_data_page.installer_checkbox.isChecked()
+            game_data["wine_settings"] = settings_for_profile(page.profile_combo.currentData())
 
-            if self.game_data_page.is_iso():
-                # ISO-ból telepítés: a lemezkép útvonalát külön is eltároljuk,
-                # hogy a játék később (lemezellenőrzéshez) újra felcsatolható legyen.
-                game_data["iso_path"] = game_data["executable_path"]
-                game_data["is_installer"] = True
+        if kind == "installer":
+            game_data["is_installer"] = True
+
+            if path.lower().endswith(".iso"):
+                # Az ISO útvonalát külön is eltároljuk, hogy a játék később
+                # (lemezellenőrzéshez) újra felcsatolható legyen.
+                game_data["iso_path"] = path
+
+        if kind == "cd":
+            relative = page.disc_exe_edit.text().strip().lstrip("/")
+            game_data["iso_path"] = path
+            game_data["disc_executable"] = relative
+            # A felcsatolási pont játékonként állandó, így az útvonal indításkor érvényes.
+            game_data["executable_path"] = str(mount_point_for(_slugify(name)) / relative)
 
         return game_data
 

@@ -738,3 +738,14 @@ Alapelv:
 > Egyszerűbb, saját Lutris.
 > Átláthatóbb, kisebb, offline-barátabb.
 > A saját játékokhoz és saját gépekhez igazítva.
+
+---
+
+## Első indítási varázsló (stabil verzió után)
+
+Az első indításkor a program ellenőrzi, mi hiányzik, és felajánlja a telepítést:
+
+* Wine (`wine`, `wine64`, `wine32:i386`, `winetricks`, i386 architektúra);
+* DOSBox, ha DOS-os játékot adnak hozzá vagy nincs fent;
+* gamescope (Wayland alatt kis felbontású játékokhoz), gamemode, fuseiso;
+* a `game-check.sh` logikája kiindulópont, de a telepítést a felület kérje meg és mutassa.

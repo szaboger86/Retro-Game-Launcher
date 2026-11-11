@@ -21,6 +21,8 @@
 
 
 import json
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -51,8 +53,9 @@ from apps.ui.game_properties_dialog import GamePropertiesDialog
 from apps.core.logger import get_logger
 
 
-from apps.core.iso_mount import link_cdrom_drive, mount_iso, mount_point_for
+from apps.core.iso_mount import link_cdrom_drive, mount_iso, mount_point_for, unmount_iso
 from apps.core.wine_settings import (
+    WINE_PREFIXES_DIR,
     _slugify,
     build_wine_command,
     mark_drive_as_cdrom,
@@ -61,6 +64,7 @@ from apps.core.wine_settings import (
 )
 from apps.core.wine_game_finder import find_game_candidates, snapshot_exe_files
 from apps.ui.game_exe_picker import choose_game_exe
+from apps.ui.main_window_parts.game_helpers import format_size
 from apps.ui.main_window_parts.game_list import current_row
 from apps.ui.wine_install_dialog import WineInstallDialog
 
@@ -167,13 +171,15 @@ def open_add_game_dialog(window):
                     window,
                     "Wine-beállítások",
                     "A játék felvétele sikerült, de a Wine automatikus beállítása "
-                    "most nem sikerült (lehet, hogy a Wine nincs telepítve).\n\n"
-                    "A játékot ettől még el tudod indítani, csak az automatikus "
-                    "beállítások nélkül.",
+                    "nem teljesen sikerült:\n\n"
+                    f"{prepare_dialog.error}\n\n"
+                    "A játékot ettől még el tudod indítani, de egyes beállítások "
+                    "hiányozhatnak. A részletek a naplóban (Súgó > Napló megnyitása) vannak.",
                 )
 
-    if is_installer:
-        # Telepítős játéknál elsőre csak a listába kerül; az ikonok később a
+    if is_installer or game_data.get("disc_executable"):
+        # Telepítős játéknál és lemezes játéknál (ahol az indítófájl a felcsatolt
+        # lemezen van) elsőre csak a listába kerül; az ikonok később a
         # Tulajdonságok ablakban kapcsolhatók be.
         create_menu_icon = create_desktop_icon = False
     else:
@@ -374,6 +380,75 @@ def delete_desktop_file(window, file_path, error_title):
     return False
 
 
+def _wine_data_size_text(prefix: Path) -> str:
+    total = 0
+
+    for current, _dirs, files in os.walk(prefix, followlinks=False):
+        for filename in files:
+            try:
+                total += (Path(current) / filename).lstat().st_size
+            except OSError:
+                pass
+
+    return format_size(total)
+
+
+def remove_wine_data(window, game):
+    """
+    Megkérdezi, hogy a játék Wine-prefixét (telepített játék, mentések, beállítások)
+    is törölje-e, és ha igen, leállítja a prefix folyamatait, leválasztja az ISO-t,
+    majd törli a mappákat. Alapból Nem, mert ez végleges.
+    """
+
+    if str(game.get("type", "")).lower() != "wine":
+        return
+
+    prefix = wine_prefix_path(game)
+    prefixes_root = WINE_PREFIXES_DIR.resolve()
+
+    # Csak a launcher saját prefix-mappájában lévő mappát töröljük.
+    if not prefix.is_dir() or prefix.resolve().parent != prefixes_root:
+        return
+
+    answer = QMessageBox.question(
+        window,
+        "Wine-prefix törlése",
+        f"A játék Wine-prefixe ({_wine_data_size_text(prefix)}) a telepített játékot, "
+        "a mentéseket és a Wine-beállításokat tartalmazza.\n\n"
+        "Törölhető is, ekkor újrafelvételkor tiszta lappal indul a játék. "
+        "Ez végleges, nem visszavonható.\n\nTörlöd a prefixet is?",
+        QMessageBox.Yes | QMessageBox.No,
+        QMessageBox.No,
+    )
+
+    if answer != QMessageBox.Yes:
+        return
+
+    try:
+        subprocess.run(
+            ["wineserver", "-k"],
+            env=wine_env_for_game(game),
+            check=False,
+            capture_output=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+    mount_dir = mount_point_for(_slugify(game.get("name", "game")))
+    unmount_iso(mount_dir)
+
+    for target in (prefix, mount_dir):
+        try:
+            if target.is_dir() and not os.path.ismount(target):
+                shutil.rmtree(target)
+        except OSError as error:
+            logger.warning("A mappa törlése nem sikerült (%s): %s", target, error)
+            QMessageBox.warning(
+                window, "Törlési hiba", f"Nem sikerült törölni:\n\n{target}\n\n{error}"
+            )
+
+
 def delete_selected_game(window):
     """
     Eltávolítja a kijelölt játékot a launcher listából,
@@ -438,6 +513,8 @@ def delete_selected_game(window):
 
     window.games.pop(row)
     save_games(window.games)
+
+    remove_wine_data(window, game)
 
     subprocess.run(
         ["update-desktop-database", str(Path.home() / ".local/share/applications")],
@@ -562,6 +639,10 @@ def launch_game(window, game):
             "Állítsd át a játék típusát DOSBox-ra, majd próbáld újra.",
         )
         return
+
+    if game_type == "wine" and game.get("disc_executable"):
+        # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni.
+        _mount_game_iso_if_needed(game)
 
     if desktop_path and Path(desktop_path).exists():
         subprocess.Popen(["gtk-launch", Path(desktop_path).stem])

@@ -54,11 +54,13 @@ PROFILES: dict[str, dict] = {
         "match": ["dccd002"],
         "settings": {
             "windows_version": "win10",
-            "resolution": "1024x768",
+            "resolution": "800x600",
+            "fullscreen": True,
+            "gamescope": True,
             "arch": "win32",
             # A nfo szerint kompatibilitási mód nélkül van hang és MIDI is,
             # Win95 módban nincs MIDI - ezért marad a Win10.
-            "winetricks": _D3DX9_ALL + ["dplay", "dinput", "dinput8", "vcrun6"],
+            "winetricks": _D3DX9_ALL + ["directplay", "dinput", "dinput8", "vcrun6"],
         },
     },
     "harry-potter": {
