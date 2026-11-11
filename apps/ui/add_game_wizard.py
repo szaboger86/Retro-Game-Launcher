@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QRadioButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
     QWizard,
@@ -20,8 +21,14 @@ from PySide6.QtWidgets import (
 )
 
 from apps.core.iso_mount import IsoMountError, find_installer, mount_iso, mount_point_for, unmount_iso
-from apps.core.wine_profiles import profile_choices, settings_for_profile, suggest_profile
+from apps.core.wine_profiles import (
+    DEFAULT_PROFILE_ID,
+    profile_choices,
+    settings_for_profile,
+    suggest_profile,
+)
 from apps.core.wine_settings import _slugify
+from apps.ui.wine_settings_editor import WineSettingsEditor
 
 
 # A varázsló első oldalán választható játéktípusok:
@@ -113,21 +120,12 @@ class GameDataPage(QWizardPage):
         self._runner_manually_set = False
         self.runner_combo.activated.connect(self._mark_runner_manually_set)
 
-        self.profile_combo = QComboBox()
-
-        for profile_id, label in profile_choices():
-            self.profile_combo.addItem(label, profile_id)
-
-        self._profile_manually_set = False
-        self.profile_combo.activated.connect(self._mark_profile_manually_set)
-
         self.hint_label = QLabel()
         self.hint_label.setWordWrap(True)
 
         self.executable_label = QLabel()
         self.disc_exe_label = QLabel("Indítófájl a lemezen:")
         self.runner_label = QLabel("Indítási típus:")
-        self.profile_label = QLabel("Wine-profil:")
 
         executable_button = QPushButton("Tallózás…")
         executable_button.clicked.connect(self._browse_executable)
@@ -153,13 +151,11 @@ class GameDataPage(QWizardPage):
         self.form.addRow(self.disc_exe_label, self.disc_exe_edit)
         self.form.addRow("Ikonfájl:", icon_row)
         self.form.addRow(self.runner_label, self.runner_combo)
-        self.form.addRow(self.profile_label, self.profile_combo)
         self.form.addRow("", self.hint_label)
 
         self.setLayout(self.form)
 
         self.executable_edit.textChanged.connect(self._on_executable_changed)
-        self.name_edit.textChanged.connect(self._maybe_suggest_profile)
 
     # --- a típus alapján igazított oldal -------------------------------
 
@@ -195,8 +191,6 @@ class GameDataPage(QWizardPage):
         self.disc_exe_label.setVisible(kind == "cd")
         self.disc_exe_edit.setVisible(kind == "cd")
 
-        self._update_profile_visibility()
-
     def runner(self) -> str:
         kind = self.kind()
 
@@ -208,30 +202,18 @@ class GameDataPage(QWizardPage):
 
         return self.runner_combo.currentData()
 
-    def _update_profile_visibility(self) -> None:
-        is_wine = self.runner() == "wine"
-        self.profile_combo.setVisible(is_wine)
-        self.profile_label.setVisible(is_wine)
-        self._maybe_suggest_profile()
-
     def _mark_runner_manually_set(self, _index) -> None:
         self._runner_manually_set = True
-        self._update_profile_visibility()
 
-    def _mark_profile_manually_set(self, _index) -> None:
-        self._profile_manually_set = True
+    def nextId(self) -> int:
+        """A Wine-konfigurációs oldal csak Wine-os játéknál jön."""
 
-    def _maybe_suggest_profile(self, *_args) -> None:
-        if self._profile_manually_set:
-            return
+        wizard = self.wizard()
 
-        suggested = suggest_profile(
-            self.name_edit.text(), Path(self.executable_edit.text().strip()).name
-        )
-        index = self.profile_combo.findData(suggested)
+        if self.runner() == "wine":
+            return wizard.wine_page_id
 
-        if index != -1:
-            self.profile_combo.setCurrentIndex(index)
+        return wizard.finish_page_id
 
     def _on_executable_changed(self, text: str) -> None:
         text = text.strip()
@@ -242,9 +224,6 @@ class GameDataPage(QWizardPage):
             and text.lower().endswith(".exe")
         ):
             self.runner_combo.setCurrentIndex(self.runner_combo.findData("wine"))
-            self._update_profile_visibility()
-
-        self._maybe_suggest_profile()
 
         if self.kind() == "cd" and text.lower().endswith(".iso") and Path(text).is_file():
             self._prefill_disc_executable(text)
@@ -346,6 +325,79 @@ class GameDataPage(QWizardPage):
         return True
 
 
+class WineConfigPage(QWizardPage):
+    """3. oldal (csak Wine-nál): az ajánlott Wine-profil, szerkeszthető beállításokkal."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.setTitle("Wine-konfiguráció")
+
+        self.recommendation_label = QLabel()
+        self.recommendation_label.setWordWrap(True)
+
+        self.profile_combo = QComboBox()
+
+        for profile_id, label in profile_choices():
+            self.profile_combo.addItem(label, profile_id)
+
+        self._profile_manually_set = False
+        self.profile_combo.activated.connect(self._profile_chosen)
+
+        self.editor = WineSettingsEditor()
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self.editor)
+
+        winecfg_note = QLabel(
+            "A teljes Wine-beállítóablak (winecfg) a játék felvétele után a "
+            "Tulajdonságokban nyitható meg."
+        )
+        winecfg_note.setWordWrap(True)
+
+        top = QFormLayout()
+        top.addRow("Profil:", self.profile_combo)
+
+        layout = QVBoxLayout()
+        layout.addWidget(self.recommendation_label)
+        layout.addLayout(top)
+        layout.addWidget(scroll, 1)
+        layout.addWidget(winecfg_note)
+        self.setLayout(layout)
+
+    def initializePage(self) -> None:
+        data_page = self.wizard().game_data_page
+
+        suggested = suggest_profile(
+            data_page.name_edit.text(), Path(data_page.executable_edit.text().strip()).name
+        )
+
+        if suggested == DEFAULT_PROFILE_ID:
+            self.recommendation_label.setText(
+                "Ehhez a játékhoz nincs ajánlott profil. Az általános beállításokat "
+                "töltöttem be, ezeket szabadon szerkesztheted, vagy válassz másik profilt."
+            )
+        else:
+            label = dict(profile_choices())[suggested]
+            self.recommendation_label.setText(f"Ajánlott profil: {label}. A beállítások szerkeszthetők.")
+
+        if not self._profile_manually_set:
+            self.profile_combo.setCurrentIndex(self.profile_combo.findData(suggested))
+
+        self._load_profile()
+
+    def _profile_chosen(self, _index) -> None:
+        self._profile_manually_set = True
+        self._load_profile()
+
+    def _load_profile(self) -> None:
+        self.editor.load(settings_for_profile(self.profile_combo.currentData()))
+
+    def wine_settings(self) -> dict:
+        return self.editor.settings()
+
+
 class FinishPage(QWizardPage):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -380,11 +432,13 @@ class AddGameWizard(QWizard):
 
         self.type_page = TypePage()
         self.game_data_page = GameDataPage()
+        self.wine_page = WineConfigPage()
         self.finish_page = FinishPage()
 
         self.addPage(self.type_page)
         self.addPage(self.game_data_page)
-        self.addPage(self.finish_page)
+        self.wine_page_id = self.addPage(self.wine_page)
+        self.finish_page_id = self.addPage(self.finish_page)
 
         self.setOption(QWizard.NoBackButtonOnStartPage, True)
 
@@ -407,7 +461,7 @@ class AddGameWizard(QWizard):
         }
 
         if game_type == "wine":
-            game_data["wine_settings"] = settings_for_profile(page.profile_combo.currentData())
+            game_data["wine_settings"] = self.wine_page.wine_settings()
 
         if kind == "installer":
             game_data["is_installer"] = True

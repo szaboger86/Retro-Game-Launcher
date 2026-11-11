@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+import copy
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QGroupBox,
+    QLabel,
+    QPlainTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+# (winecfg azonosító, felirat)
+WINDOWS_VERSIONS = [
+    ("win11", "Windows 11"),
+    ("win10", "Windows 10"),
+    ("win81", "Windows 8.1"),
+    ("win7", "Windows 7"),
+    ("vista", "Windows Vista"),
+    ("winxp", "Windows XP"),
+    ("win2k", "Windows 2000"),
+    ("winme", "Windows ME"),
+    ("win98", "Windows 98"),
+    ("win95", "Windows 95"),
+]
+
+ARCHITECTURES = [
+    ("", "Alapértelmezett"),
+    ("win32", "32 bites (win32)"),
+    ("win64", "64 bites (win64)"),
+]
+
+RESOLUTIONS = ["auto", "640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080"]
+
+
+def _lines(text: str) -> list[str]:
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+class WineSettingsEditor(QWidget):
+    """
+    Egy játék Wine-beállításainak szerkesztője (profil tartalma). Ugyanazt a
+    szótárat olvassa és adja vissza, amit a Wine-profilok használnak, a nem
+    szerkeszthető kulcsokat (pl. "files", "profile") megőrzi.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+
+        self._base: dict = {}
+
+        self.windows_combo = QComboBox()
+
+        for value, label in WINDOWS_VERSIONS:
+            self.windows_combo.addItem(label, value)
+
+        self.arch_combo = QComboBox()
+
+        for value, label in ARCHITECTURES:
+            self.arch_combo.addItem(label, value)
+
+        arch_note = QLabel("A prefix architektúrája csak a létrehozáskor számít.")
+        arch_note.setWordWrap(True)
+
+        self.fullscreen_check = QCheckBox("Teljes képernyő (virtuális asztal nélkül)")
+        self.gamescope_check = QCheckBox("Skálázás gamescope-pal (Wayland, kis felbontású játékhoz)")
+
+        self.resolution_combo = QComboBox()
+        self.resolution_combo.setEditable(True)
+        self.resolution_combo.addItems(RESOLUTIONS)
+
+        self.sync_check = QCheckBox("Esync és Fsync kikapcsolása")
+        self.prime_check = QCheckBox("NVIDIA GPU használata (PRIME offload)")
+
+        self.winetricks_edit = QPlainTextEdit()
+        self.winetricks_edit.setPlaceholderText("pl. d3dx9 vcrun2010 dinput8 (szóközzel elválasztva)")
+        self.winetricks_edit.setFixedHeight(60)
+
+        self.registry_edit = QPlainTextEdit()
+        self.registry_edit.setPlaceholderText(
+            r"Soronként: kulcs | név | érték | típus" "\n"
+            r"pl. HKCU\Software\Wine\Direct3D | DirectDrawRenderer | opengl | REG_SZ"
+        )
+        self.registry_edit.setFixedHeight(60)
+
+        self.env_edit = QPlainTextEdit()
+        self.env_edit.setPlaceholderText("Soronként: NÉV=érték, pl. SDL_VIDEODRIVER=x11")
+        self.env_edit.setFixedHeight(48)
+
+        basics = QGroupBox("Alap")
+        basics_form = QFormLayout(basics)
+        basics_form.addRow("Windows-verzió:", self.windows_combo)
+        basics_form.addRow("Prefix:", self.arch_combo)
+        basics_form.addRow("", arch_note)
+
+        display = QGroupBox("Megjelenítés")
+        display_layout = QVBoxLayout(display)
+        display_layout.addWidget(self.fullscreen_check)
+        display_layout.addWidget(self.gamescope_check)
+        resolution_form = QFormLayout()
+        resolution_form.addRow("Játék felbontása:", self.resolution_combo)
+        display_layout.addLayout(resolution_form)
+        display_layout.addWidget(self.prime_check)
+
+        advanced = QGroupBox("Haladó")
+        advanced_layout = QVBoxLayout(advanced)
+        advanced_layout.addWidget(self.sync_check)
+        advanced_layout.addWidget(QLabel("Winetricks-komponensek:"))
+        advanced_layout.addWidget(self.winetricks_edit)
+        advanced_layout.addWidget(QLabel("Registry-bejegyzések:"))
+        advanced_layout.addWidget(self.registry_edit)
+        advanced_layout.addWidget(QLabel("Környezeti változók:"))
+        advanced_layout.addWidget(self.env_edit)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(basics)
+        layout.addWidget(display)
+        layout.addWidget(advanced)
+        layout.addStretch()
+
+    # --- betöltés / kiolvasás ---------------------------------------------
+
+    def load(self, settings: dict) -> None:
+        self._base = copy.deepcopy(settings)
+
+        index = self.windows_combo.findData(settings.get("windows_version", "win7"))
+
+        if index == -1:
+            version = str(settings.get("windows_version", ""))
+            self.windows_combo.addItem(version, version)
+            index = self.windows_combo.count() - 1
+
+        self.windows_combo.setCurrentIndex(index)
+        self.arch_combo.setCurrentIndex(max(0, self.arch_combo.findData(settings.get("arch", ""))))
+
+        self.fullscreen_check.setChecked(bool(settings.get("fullscreen")))
+        self.gamescope_check.setChecked(bool(settings.get("gamescope")))
+        self.resolution_combo.setCurrentText(str(settings.get("resolution", "1024x768")))
+        self.sync_check.setChecked(bool(settings.get("disable_sync")))
+        self.prime_check.setChecked(bool(settings.get("prime_offload")))
+
+        self.winetricks_edit.setPlainText(" ".join(settings.get("winetricks") or []))
+
+        self.registry_edit.setPlainText(
+            "\n".join(
+                f"{entry.get('key', '')} | {entry.get('name', '')} | "
+                f"{entry.get('value', '')} | {entry.get('type', 'REG_SZ')}"
+                for entry in settings.get("registry") or []
+            )
+        )
+
+        self.env_edit.setPlainText(
+            "\n".join(f"{key}={value}" for key, value in (settings.get("env") or {}).items())
+        )
+
+    def settings(self) -> dict:
+        result = copy.deepcopy(self._base)
+
+        result["windows_version"] = self.windows_combo.currentData()
+        result["fullscreen"] = self.fullscreen_check.isChecked()
+        result["gamescope"] = self.gamescope_check.isChecked()
+        result["disable_sync"] = self.sync_check.isChecked()
+        result["prime_offload"] = self.prime_check.isChecked()
+
+        arch = self.arch_combo.currentData()
+
+        if arch:
+            result["arch"] = arch
+        else:
+            result.pop("arch", None)
+
+        resolution = self.resolution_combo.currentText().strip().lower().replace(" ", "")
+        width, _, height = resolution.partition("x")
+
+        if resolution == "auto" or (width.isdigit() and height.isdigit()):
+            result["resolution"] = resolution
+
+        result["winetricks"] = self.winetricks_edit.toPlainText().split()
+
+        registry = []
+
+        for line in _lines(self.registry_edit.toPlainText()):
+            parts = [part.strip() for part in line.split("|")]
+
+            if len(parts) >= 3 and parts[0] and parts[1]:
+                registry.append({
+                    "key": parts[0],
+                    "name": parts[1],
+                    "value": parts[2],
+                    "type": parts[3] if len(parts) > 3 and parts[3] else "REG_SZ",
+                })
+
+        result["registry"] = registry
+
+        env = {}
+
+        for line in _lines(self.env_edit.toPlainText()):
+            key, separator, value = line.partition("=")
+
+            if separator and key.strip():
+                env[key.strip()] = value.strip()
+
+        result["env"] = env
+
+        # Üres listákat nem tárolunk, hogy a profil átlátható maradjon.
+        for key in ("winetricks", "registry", "env"):
+            if not result[key]:
+                result.pop(key)
+
+        return result

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
 
 
 from apps.core.wine_game_finder import find_game_candidates
-from apps.core.wine_settings import wine_prefix_path
+from apps.core.wine_settings import wine_env_for_game, wine_prefix_path
 from apps.ui.game_exe_picker import choose_game_exe
 
 
@@ -130,6 +131,12 @@ class GamePropertiesDialog(QDialog):
             self.launch_type_edit.text().strip().lower() == "wine"
         )
 
+        self.winecfg_button = QPushButton("Wine-konfiguráció megnyitása (winecfg)")
+        self.winecfg_button.clicked.connect(self._open_winecfg)
+        self.winecfg_button.setVisible(
+            self.launch_type_edit.text().strip().lower() == "wine"
+        )
+
         self.fullscreen_checkbox = QCheckBox("Teljes képernyő (Wine, virtuális asztal nélkül)")
         self.fullscreen_checkbox.setChecked(
             bool((game.get("wine_settings") or {}).get("fullscreen"))
@@ -207,6 +214,7 @@ class GamePropertiesDialog(QDialog):
 
         form_layout.addRow("Elérési út:", executable_layout)
         form_layout.addRow("", self.rescan_executable_button)
+        form_layout.addRow("", self.winecfg_button)
         form_layout.addRow("", self.fullscreen_checkbox)
         form_layout.addRow("", self.gamescope_checkbox)
         form_layout.addRow("Játék felbontása:", self.resolution_combo)
@@ -293,6 +301,24 @@ class GamePropertiesDialog(QDialog):
 
     def should_create_menu_shortcut(self) -> bool:
         return self.create_menu_shortcut_checkbox.isChecked()
+
+    def _open_winecfg(self) -> None:
+        """A játék Wine-prefixének saját beállítóablaka (winecfg)."""
+
+        if not wine_prefix_path(self._original_game).is_dir():
+            QMessageBox.information(
+                self,
+                "Wine-konfiguráció",
+                "Ennek a játéknak még nincs Wine-prefixe, ezért nincs mit megnyitni.",
+            )
+            return
+
+        try:
+            subprocess.Popen(["winecfg"], env=wine_env_for_game(self._original_game))
+        except OSError as error:
+            QMessageBox.warning(
+                self, "Wine-konfiguráció", f"A winecfg nem indítható (a Wine telepítve van?):\n\n{error}"
+            )
 
     def _choose_executable(self) -> None:
         current_path = self.executable_edit.text().strip()
