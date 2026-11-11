@@ -1,3 +1,4 @@
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -5,13 +6,17 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QListWidget,
+    QMessageBox,
+    QPushButton,
     QRadioButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from apps.core import midi_service
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
+from apps.core.system_packages import install_packages_in_terminal
 
 
 def _placeholder_page(text: str) -> QWidget:
@@ -49,6 +54,7 @@ class SettingsDialog(QDialog):
 
         self._add_category("Általános", _placeholder_page("Általános beállítások később kerülnek ide."))
         self._add_category("Megjelenés", self._build_appearance_page())
+        self._add_category("Hang", self._build_sound_page())
         self._add_category(
             "Wine",
             _placeholder_page("Az alapértelmezett Wine-beállítások később kerülnek ide."),
@@ -56,6 +62,13 @@ class SettingsDialog(QDialog):
 
         self.category_list.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.category_list.setCurrentRow(1)
+
+        # A MIDI-szolgáltatás állapota és a terminálos telepítés figyelése.
+        self._install_process = None
+        self._status_timer = QTimer(self)
+        self._status_timer.timeout.connect(self._refresh_midi_status)
+        self._status_timer.start(1500)
+        self._refresh_midi_status()
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -95,6 +108,101 @@ class SettingsDialog(QDialog):
         layout.addStretch()
 
         return page
+
+    def _build_sound_page(self) -> QWidget:
+        self.midi_status_label = QLabel()
+        self.midi_status_label.setWordWrap(True)
+
+        self.midi_install_button = QPushButton("MIDI lejátszás támogatás telepítése")
+        self.midi_install_button.clicked.connect(self._install_midi)
+
+        self.midi_start_button = QPushButton("Szolgáltatás indítása")
+        self.midi_start_button.clicked.connect(self._start_midi)
+
+        self.midi_stop_button = QPushButton("Szolgáltatás leállítása")
+        self.midi_stop_button.clicked.connect(self._stop_midi)
+
+        hint = QLabel(
+            "Régi játékok (pl. DCCD002) MIDI-zenéjéhez kell. A szolgáltatás FluidSynth-tel "
+            "fut a háttérben, a telepítés terminálban történik (a sudo-jelszót ott kell megadni)."
+        )
+        hint.setWordWrap(True)
+
+        midi_box = QGroupBox("MIDI")
+        midi_layout = QVBoxLayout(midi_box)
+        midi_layout.addWidget(self.midi_status_label)
+        midi_layout.addWidget(self.midi_install_button)
+        midi_layout.addWidget(self.midi_start_button)
+        midi_layout.addWidget(self.midi_stop_button)
+        midi_layout.addWidget(hint)
+
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(midi_box)
+        layout.addStretch()
+
+        return page
+
+    def _refresh_midi_status(self) -> None:
+        installing = self._install_process is not None and self._install_process.poll() is None
+
+        if self._install_process is not None and not installing:
+            # A telepítő terminál bezárult: ha sikerült, azonnal elindítjuk a szolgáltatást.
+            self._install_process = None
+
+            if midi_service.is_installed():
+                midi_service.start()
+
+        installed = midi_service.is_installed()
+        running = installed and midi_service.is_running()
+
+        if installing:
+            text = "Telepítés folyamatban a terminálban..."
+        elif not installed:
+            text = "Nincs telepítve."
+        elif running:
+            text = "Telepítve, a szolgáltatás fut."
+        else:
+            text = "Telepítve, a szolgáltatás nem fut."
+
+        self.midi_status_label.setText(text)
+        self.midi_install_button.setVisible(not installed)
+        self.midi_install_button.setEnabled(not installing)
+        self.midi_start_button.setVisible(installed)
+        self.midi_stop_button.setVisible(installed)
+        self.midi_start_button.setEnabled(not running)
+        self.midi_stop_button.setEnabled(running)
+
+    def _install_midi(self) -> None:
+        process = install_packages_in_terminal(midi_service.PACKAGES)
+
+        if process is None:
+            QMessageBox.warning(
+                self,
+                "Nincs terminál",
+                "Nem található terminálemulátor (Konsole, GNOME Terminal vagy xterm).\n\n"
+                "Telepítsd kézzel:\nsudo apt install " + " ".join(midi_service.PACKAGES),
+            )
+            return
+
+        self._install_process = process
+        self._refresh_midi_status()
+
+    def _start_midi(self) -> None:
+        if not midi_service.start():
+            QMessageBox.warning(
+                self,
+                "MIDI-szolgáltatás",
+                "A szolgáltatás nem indult el. Részletek: ~/.local/share/retro-game-launcher/fluidsynth.log",
+            )
+
+        self._refresh_midi_status()
+
+    def _stop_midi(self) -> None:
+        if not midi_service.stop():
+            QMessageBox.warning(self, "MIDI-szolgáltatás", "A szolgáltatás nem állt le.")
+
+        self._refresh_midi_status()
 
     def _accept(self) -> None:
         self._settings["view_mode"] = VIEW_LIST if self.list_radio.isChecked() else VIEW_GRID
