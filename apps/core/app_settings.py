@@ -1,0 +1,50 @@
+"""
+Retro Game Launcher - az alkalmazás saját beállításai (nem a játékoké)
+
+Egyszerű JSON fájl az app-adat könyvtárban. Sérült vagy hiányzó fájl esetén
+az alapértékekkel dolgozik, hogy a launcher mindig elinduljon.
+"""
+
+import json
+
+from apps.core.game_store import APP_DATA_DIR
+from apps.core.logger import get_logger
+
+
+logger = get_logger(__name__)
+
+SETTINGS_FILE = APP_DATA_DIR / "settings.json"
+
+VIEW_GRID = "grid"   # miniatúrás (rács) nézet
+VIEW_LIST = "list"   # lista (táblázat) nézet
+
+DEFAULT_SETTINGS = {
+    "view_mode": VIEW_GRID,
+}
+
+
+def load_settings() -> dict:
+    settings = dict(DEFAULT_SETTINGS)
+
+    try:
+        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return settings
+
+    if isinstance(data, dict):
+        settings.update(data)
+
+    if settings.get("view_mode") not in (VIEW_GRID, VIEW_LIST):
+        settings["view_mode"] = DEFAULT_SETTINGS["view_mode"]
+
+    return settings
+
+
+def save_settings(settings: dict) -> None:
+    try:
+        APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        SETTINGS_FILE.write_text(
+            json.dumps(settings, ensure_ascii=False, indent=4), encoding="utf-8"
+        )
+    except OSError as error:
+        logger.warning("A beállítások mentése nem sikerült: %s", error)

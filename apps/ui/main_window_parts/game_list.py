@@ -20,10 +20,12 @@
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QMenu, QPushButton, QTableWidgetItem
+from PySide6.QtWidgets import QListWidgetItem, QMenu, QPushButton, QTableWidgetItem
 
+from apps.core.app_settings import VIEW_LIST, load_settings
 from apps.core.game_store import load_games
 from apps.ui.main_window_parts.game_helpers import game_type_label
+from apps.ui.main_window_parts.game_thumbnail import game_thumbnail
 
 
 def reload_games(window):
@@ -37,9 +39,11 @@ def reload_games(window):
     )
 
     window.games_table.setRowCount(0)
+    window.games_grid.clear()
 
     window.empty_label.setVisible(len(window.games) == 0)
-    window.games_table.setVisible(len(window.games) > 0)
+    window.games_stack.setVisible(len(window.games) > 0)
+    apply_view_mode(window)
     window.delete_button.setEnabled(len(window.games) > 0)
 
     for game in window.games:
@@ -62,10 +66,35 @@ def reload_games(window):
         window.games_table.setItem(row, 1, type_item)
         window.games_table.setCellWidget(row, 2, launch_button)
 
+        grid_item = QListWidgetItem(game_thumbnail(game), name)
+        grid_item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
+        grid_item.setToolTip(f"{name}\n{game_type_label(game_type)}")
+        window.games_grid.addItem(grid_item)
+
     window._update_status_bar()
 
 
 
+
+
+def apply_view_mode(window):
+    """A beállított nézetet (rács / lista) jeleníti meg; a kijelölést átviszi."""
+
+    row = current_row(window)
+    window.games_stack.setCurrentIndex(0 if load_settings()["view_mode"] == VIEW_LIST else 1)
+
+    if row >= 0:
+        window.games_table.selectRow(row)
+        window.games_grid.setCurrentRow(row)
+
+
+def current_row(window) -> int:
+    """A kijelölt játék sora az aktív nézetben (-1, ha nincs kijelölés)."""
+
+    if window.games_stack.currentWidget() is window.games_grid:
+        return window.games_grid.currentRow()
+
+    return window.games_table.currentRow()
 
 
 def setup_game_list_context_menu(window):
@@ -78,24 +107,35 @@ def setup_game_list_context_menu(window):
         lambda position: show_game_list_context_menu(window, position)
     )
 
+    window.games_grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    window.games_grid.customContextMenuRequested.connect(
+        lambda position: show_game_list_context_menu(window, position)
+    )
+
 
 
 
 
 def show_game_list_context_menu(window, position):
     """
-    Jobbklikkes menü megjelenítése a játéklista adott során.
+    Jobbklikkes menü megjelenítése a játéklista (aktív nézet) adott elemén.
     """
 
-    row = window.games_table.rowAt(position.y())
+    if window.games_stack.currentWidget() is window.games_grid:
+        view = window.games_grid
+        item = view.itemAt(position)
+        row = view.row(item) if item is not None else -1
+    else:
+        view = window.games_table
+        row = view.rowAt(position.y())
 
-    if row < 0:
+    if row < 0 or row >= len(window.games):
         return
 
-    if row >= len(window.games):
-        return
-
-    window.games_table.selectRow(row)
+    if view is window.games_grid:
+        view.setCurrentRow(row)
+    else:
+        view.selectRow(row)
 
     menu = QMenu(window)
 
@@ -103,4 +143,4 @@ def show_game_list_context_menu(window, position):
     properties_action.triggered.connect(window._properties_selected_game)
     menu.addAction(properties_action)
 
-    menu.exec(window.games_table.viewport().mapToGlobal(position))
+    menu.exec(view.viewport().mapToGlobal(position))

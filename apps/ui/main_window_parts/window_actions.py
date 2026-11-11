@@ -28,20 +28,15 @@ from apps.ui.log_dialog import LogDialog
 
 # Beállítások ablak:
 def open_settings(window):
-    """
-    Beállítások ablak megnyitása.
+    """Beállítások ablak megnyitása; mentés után frissíti a játéklista nézetét."""
 
-    Egyelőre helyőrző, később ide jön majd a valódi SettingsDialog.
-    """
+    from apps.ui.main_window_parts.game_list import apply_view_mode
+    from apps.ui.settings_dialog import SettingsDialog
 
-    QMessageBox.information(
-        window,
-        "Beállítások",
-        "A beállítások ablak még nincs elkészítve.",
-    )
+    if SettingsDialog(window).exec():
+        apply_view_mode(window)
 
 
-# Névjegy ablak:
 def show_about(window):
     """
     Névjegy ablak megjelenítése.

@@ -61,6 +61,7 @@ from apps.core.wine_settings import (
 )
 from apps.core.wine_game_finder import find_game_candidates, snapshot_exe_files
 from apps.ui.game_exe_picker import choose_game_exe
+from apps.ui.main_window_parts.game_list import current_row
 from apps.ui.wine_install_dialog import WineInstallDialog
 
 logger = get_logger(__name__)
@@ -212,7 +213,7 @@ def selected_game(window):
     Visszaadja a táblázatban kijelölt játék adatát.
     """
 
-    row = window.games_table.currentRow()
+    row = current_row(window)
 
     if row < 0:
         return None
@@ -261,7 +262,7 @@ def properties_selected_game(window):
         )
         return
 
-    row = window.games_table.currentRow()
+    row = current_row(window)
 
     if row < 0 or row >= len(window.games):
         QMessageBox.information(
@@ -413,7 +414,7 @@ def delete_selected_game(window):
     if answer != QMessageBox.Yes:
         return
 
-    row = window.games_table.currentRow()
+    row = current_row(window)
 
     if row < 0 or row >= len(window.games):
         QMessageBox.information(

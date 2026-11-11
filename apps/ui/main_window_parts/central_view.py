@@ -44,7 +44,13 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QHeaderView,
     QAbstractItemView,
+    QListView,
+    QListWidget,
+    QStackedWidget,
 )
+from PySide6.QtCore import QSize
+
+from apps.ui.main_window_parts.game_thumbnail import THUMB_SIZE
 
 from apps.ui.main_window_parts.game_helpers import game_type_label
 
@@ -100,6 +106,25 @@ def setup_central_view(window):
 
     window.games_table.itemSelectionChanged.connect(window._update_status_bar)
 
+    # Miniatúrás (rács) nézet: ugyanazokat a játékokat mutatja, ugyanabban a sorrendben.
+    window.games_grid = QListWidget()
+    window.games_grid.setViewMode(QListView.ViewMode.IconMode)
+    window.games_grid.setIconSize(QSize(THUMB_SIZE, THUMB_SIZE))
+    window.games_grid.setGridSize(QSize(THUMB_SIZE + 48, THUMB_SIZE + 44))
+    window.games_grid.setResizeMode(QListView.ResizeMode.Adjust)
+    window.games_grid.setMovement(QListView.Movement.Static)
+    window.games_grid.setWordWrap(True)
+    window.games_grid.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    window.games_grid.setMinimumHeight(220)
+    window.games_grid.itemDoubleClicked.connect(
+        lambda _item: window._launch_game_from_row(window.games_grid.currentRow())
+    )
+    window.games_grid.itemSelectionChanged.connect(window._update_status_bar)
+
+    window.games_stack = QStackedWidget()
+    window.games_stack.addWidget(window.games_table)
+    window.games_stack.addWidget(window.games_grid)
+
     window.delete_button = QPushButton("Eltávolítás")
     window.delete_button.setMinimumHeight(20)
     window.delete_button.setFixedWidth(180)
@@ -124,7 +149,7 @@ def setup_central_view(window):
     layout.addLayout(top_layout)
 
     layout.addWidget(games_title)
-    layout.addWidget(window.games_table)
+    layout.addWidget(window.games_stack)
     layout.addWidget(window.delete_button)
     layout.addStretch()
 
