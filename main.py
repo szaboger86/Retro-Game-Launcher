@@ -22,6 +22,28 @@ from PySide6.QtWidgets import QApplication
 from apps.ui.main_window import MainWindow
 from apps.core.logger import setup_logging, get_logger
 
+def launch_by_name(name: str) -> int:
+    """
+    Parancssori indítás: `main.py --launch "Játék neve"`. A parancsikonok
+    (menü, asztal) ezt hívják, így ugyanaz a logika fut, mint a programból:
+    ISO felcsatolása, gamescope, Wine-környezet.
+    """
+
+    from apps.core.game_store import load_games
+    from apps.ui.main_window_parts.game_actions import launch_game
+    from PySide6.QtWidgets import QMessageBox
+
+    app = QApplication(sys.argv)  # noqa: F841 - a figyelmeztető ablakokhoz kell
+
+    for game in load_games():
+        if str(game.get("name", "")).strip().casefold() == name.strip().casefold():
+            launch_game(None, game, use_desktop_entry=False)
+            return 0
+
+    QMessageBox.warning(None, "Retro Game Launcher", f"Nem található ilyen játék: {name}")
+    return 1
+
+
 def main():
     """
     QApplication létrehozása és a főablak indítása.
@@ -31,6 +53,9 @@ def main():
     setup_logging()
     logger = get_logger(__name__)
     logger.info("Retro Game Launcher indítása")
+
+    if len(sys.argv) >= 3 and sys.argv[1] == "--launch":
+        return launch_by_name(" ".join(sys.argv[2:]))
 
 
     # Qt alkalmazáspéldány létrehozása.

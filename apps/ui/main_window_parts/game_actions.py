@@ -610,9 +610,13 @@ def _mount_game_iso_if_needed(game):
         logger.warning("Az ISO felcsatolása indításkor nem sikerült: %s", error)
 
 
-def launch_game(window, game):
+def launch_game(window, game, use_desktop_entry=True):
     """
     Elindítja a megadott játékot.
+
+    A use_desktop_entry=False kikapcsolja a menübejegyzés (gtk-launch) használatát.
+    Ezt a parancssori indítás (--launch) használja, mert a bejegyzés maga hívja
+    a launchert, és különben végtelen ciklus lenne.
     """
 
     logger.debug("Játék indítási adatai: %s", game)
@@ -644,7 +648,7 @@ def launch_game(window, game):
         # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni.
         _mount_game_iso_if_needed(game)
 
-    if desktop_path and Path(desktop_path).exists():
+    if use_desktop_entry and desktop_path and Path(desktop_path).exists():
         subprocess.Popen(["gtk-launch", Path(desktop_path).stem])
         return
 

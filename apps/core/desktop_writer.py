@@ -8,6 +8,7 @@ Linuxon használható .desktop indítófájl készüljön.
 import os
 import re
 import unicodedata
+import sys
 from pathlib import Path
 
 
@@ -42,6 +43,17 @@ def _quote_desktop_arg(value: str) -> str:
     return f'"{escaped}"'
 
 
+def launcher_exec_prefix() -> str:
+    """A launcher indítóparancsa: fejlesztői futtatásnál venv-python + main.py, telepítve a csomag parancsa."""
+
+    main_py = Path(__file__).resolve().parents[2] / "main.py"
+
+    if main_py.is_file():
+        return f"{_quote_desktop_arg(sys.executable)} {_quote_desktop_arg(str(main_py))}"
+
+    return "retro-game-launcher"
+
+
 def build_exec_command(
     executable_path: str,
     launcher_type: str,
@@ -55,7 +67,17 @@ def build_exec_command(
         return f"dosbox {_quote_desktop_arg(executable_path)} -exit"
 
     if launcher_type == "wine":
+        from apps.core.iso_mount import MOUNTS_DIR
         from apps.core.wine_settings import build_wine_exec_string
+
+        settings = wine_settings or {}
+        on_mounted_disc = Path(executable_path).is_relative_to(MOUNTS_DIR)
+
+        # Gamescope-os és lemezes (felcsatolandó ISO-s) játéknál a parancsikon magát
+        # a launchert hívja, mert a bonyolult parancs (idézőjelek, ISO felcsatolás)
+        # nem adható át megbízhatóan egy .desktop Exec sorban.
+        if name and (settings.get("gamescope") or on_mounted_disc):
+            return launcher_exec_prefix() + " --launch " + _quote_desktop_arg(name)
 
         game_stub = {"name": name, "wine_settings": wine_settings or {}}
         return build_wine_exec_string(game_stub, executable_path, _quote_desktop_arg)
