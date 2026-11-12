@@ -4,10 +4,13 @@ import subprocess
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtGui import QFont, QTextCursor
 from PySide6.QtWidgets import (
     QDialog,
+    QHBoxLayout,
     QLabel,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QVBoxLayout,
@@ -21,6 +24,7 @@ from apps.core.iso_mount import (
     mount_iso,
     mount_point_for,
 )
+from apps.core.game_store import APP_DATA_DIR
 from apps.core.logger import get_logger
 from apps.core.wine_game_finder import snapshot_exe_files
 from apps.core.wine_settings import (
@@ -42,6 +46,7 @@ class _WineWorker(QThread):
     """Minden lassú Wine-művelet itt fut, hogy a felület ne fagyjon le."""
 
     status = Signal(str)
+    log = Signal(str)
     prepare_failed = Signal(str)
 
     def __init__(self, game: dict, installer_path: str | None, parent=None) -> None:
@@ -91,6 +96,7 @@ class _WineWorker(QThread):
                 self._game,
                 progress=self.status.emit,
                 should_cancel=lambda: self._cancelled,
+                output=self.log.emit,
             )
         except Exception as error:
             logger.warning("A Wine-beállítások előkészítése nem sikerült: %s", error)
@@ -156,9 +162,11 @@ class WineInstallDialog(QDialog):
         super().__init__(parent)
 
         self.setWindowTitle("Telepítés folyamatban" if installer_path else "Wine előkészítése")
-        self.setMinimumWidth(480)
+        self.setMinimumWidth(640)
 
         self.error: str | None = None
+        self._elapsed = 0
+        self._log_file = APP_DATA_DIR / "wine-setup.log"
 
         self._label = QLabel("Indítás...")
         self._label.setWordWrap(True)
@@ -166,16 +174,49 @@ class WineInstallDialog(QDialog):
         bar = QProgressBar()
         bar.setRange(0, 0)
 
+        self._elapsed_label = QLabel("Eltelt idő: 0 mp")
+
+        # "Terminál": a Wine / winetricks kimenete élőben, hogy látszódjon, halad-e.
+        self._log_view = QPlainTextEdit()
+        self._log_view.setReadOnly(True)
+        self._log_view.setMaximumBlockCount(3000)
+        self._log_view.setMinimumHeight(220)
+        monospace = QFont("monospace")
+        monospace.setStyleHint(QFont.StyleHint.Monospace)
+        self._log_view.setFont(monospace)
+
+        self._details_button = QPushButton("Részletek elrejtése")
+        self._details_button.clicked.connect(self._toggle_details)
+
         self._cancel_button = QPushButton("Megszakítás")
         self._cancel_button.clicked.connect(self._cancel)
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(self._details_button)
+        buttons.addStretch(1)
+        buttons.addWidget(self._cancel_button)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self._label)
         layout.addWidget(bar)
-        layout.addWidget(self._cancel_button)
+        layout.addWidget(self._elapsed_label)
+        layout.addWidget(self._log_view, 1)
+        layout.addLayout(buttons)
+
+        try:
+            APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+            self._log_file.write_text("", encoding="utf-8")
+        except OSError:
+            pass
+
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start(1000)
 
         self._worker = _WineWorker(game, installer_path, self)
         self._worker.status.connect(self._label.setText)
+        self._worker.status.connect(lambda text: self._append_log(f"# {text}"))
+        self._worker.log.connect(self._append_log)
         self._worker.prepare_failed.connect(self._on_error)
         self._worker.finished.connect(self._on_finished)
 
@@ -191,10 +232,33 @@ class WineInstallDialog(QDialog):
     def was_cancelled(self) -> bool:
         return self._worker.cancelled_result
 
+    def _tick(self) -> None:
+        self._elapsed += 1
+        minutes, seconds = divmod(self._elapsed, 60)
+        self._elapsed_label.setText(
+            f"Eltelt idő: {minutes} perc {seconds} mp" if minutes else f"Eltelt idő: {seconds} mp"
+        )
+
+    def _append_log(self, line: str) -> None:
+        self._log_view.appendPlainText(line)
+        self._log_view.moveCursor(QTextCursor.MoveOperation.End)
+
+        try:
+            with self._log_file.open("a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+        except OSError:
+            pass
+
+    def _toggle_details(self) -> None:
+        visible = not self._log_view.isVisible()
+        self._log_view.setVisible(visible)
+        self._details_button.setText("Részletek elrejtése" if visible else "Részletek megjelenítése")
+
     def _on_error(self, message: str) -> None:
         self.error = message
 
     def _on_finished(self) -> None:
+        self._timer.stop()
         self.accept()
 
     def _cancel(self) -> None:

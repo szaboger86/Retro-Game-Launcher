@@ -9,6 +9,7 @@ kézzel babrálni a Wine beállításait minden egyes játéknál.
 import os
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -77,25 +78,67 @@ def wine_env_for_game(game: dict) -> dict:
     return env
 
 
+HEARTBEAT_SECONDS = 15
+
+
 def _run(
     command: list[str],
     env: dict,
     timeout: int,
     should_cancel: Callable[[], bool] | None = None,
+    output: Callable[[str], None] | None = None,
 ) -> int | None:
-    """Lefuttat egy parancsot; megszakítható. Visszatérés: kilépési kód, None ha időtúllépés/megszakítás."""
+    """
+    Lefuttat egy parancsot; megszakítható. Visszatérés: kilépési kód, None ha időtúllépés/megszakítás.
+
+    Az `output` függvény soronként megkapja a parancs kimenetét, és ha egy ideig
+    nincs új kimenet, jelzi, hogy a parancs még fut (így látszik, hogy lassú-e vagy elakadt).
+    """
+
+    if output:
+        output("$ " + " ".join(command))
 
     process = subprocess.Popen(
-        command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        command,
+        env=env,
+        stdout=subprocess.PIPE if output else subprocess.DEVNULL,
+        stderr=subprocess.STDOUT if output else subprocess.DEVNULL,
+        text=True,
+        errors="replace",
     )
-    deadline = time.monotonic() + timeout
+
+    last_activity = [time.monotonic()]
+
+    if output:
+        def read_lines() -> None:
+            for line in process.stdout:
+                last_activity[0] = time.monotonic()
+                output(line.rstrip())
+
+        reader = threading.Thread(target=read_lines, daemon=True)
+        reader.start()
+
+    started = time.monotonic()
+    deadline = started + timeout
 
     while process.poll() is None:
         if (should_cancel and should_cancel()) or time.monotonic() > deadline:
             process.kill()
+
+            if output:
+                output("[megszakítva vagy időtúllépés]")
+
             return None
 
+        if output and time.monotonic() - last_activity[0] > HEARTBEAT_SECONDS:
+            last_activity[0] = time.monotonic()
+            output(f"[még fut, {int(time.monotonic() - started)} mp telt el, nincs új kimenet]")
+
         time.sleep(0.2)
+
+    if output:
+        reader.join(timeout=2)
+        output(f"[kész, kilépési kód: {process.returncode}]")
 
     return process.returncode
 
@@ -104,6 +147,7 @@ def apply_wine_settings(
     game: dict,
     progress: Callable[[str], None] | None = None,
     should_cancel: Callable[[], bool] | None = None,
+    output: Callable[[str], None] | None = None,
 ) -> None:
     settings = game.get("wine_settings") or default_wine_settings()
     windows_version = settings.get("windows_version", DEFAULT_WINDOWS_VERSION)
@@ -131,12 +175,15 @@ def apply_wine_settings(
     say("A Wine-prefix létrehozása...")
 
     try:
-        _run(["wineboot", "--init"], boot_env, 120, should_cancel)
+        _run(["wineboot", "--init"], dict(boot_env, WINEDEBUG="err+all"), 120, should_cancel, output)
     except OSError as error:
         logger.warning("Nem sikerült előkészíteni a Wine-prefixet: %s", error)
         return
 
     # A prefix registry-fájljai csak a wineserver kilépésekor íródnak ki.
+    if output:
+        output("[várakozás a Wine-folyamatokra (wineserver -w)]")
+
     wait_for_prefix_processes(game, timeout=60)
 
     if cancelled():
@@ -154,7 +201,7 @@ def apply_wine_settings(
         _run(
             ["wine", "reg", "add", key, "/v", str(name), "/t",
              entry.get("type", "REG_SZ"), "/d", str(entry.get("value", "")), "/f"],
-            dict(env, WINEDEBUG="-all"), 60, should_cancel,
+            dict(env, WINEDEBUG="-all"), 60, should_cancel, output,
         )
 
     for relative, content in (settings.get("files") or {}).items():
@@ -166,6 +213,9 @@ def apply_wine_settings(
 
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(str(content), encoding="utf-8")
+
+    if output:
+        output("[várakozás a Wine-folyamatokra (wineserver -w)]")
 
     wait_for_prefix_processes(game, timeout=60)
 
@@ -181,7 +231,7 @@ def apply_wine_settings(
 
         say("Komponensek telepítése (winetricks): " + ", ".join(verbs[:4])
             + (" ..." if len(verbs) > 4 else "") + "\nEz percekig is eltarthat.")
-        code = _run(["winetricks", "-q", *verbs], env, 3600, should_cancel)
+        code = _run(["winetricks", "-q", *verbs], env, 3600, should_cancel, output)
 
         if code not in (0, None):
             raise RuntimeError(
