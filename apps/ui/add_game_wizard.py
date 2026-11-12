@@ -6,11 +6,13 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFormLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -28,6 +30,7 @@ from apps.core.wine_profiles import (
     suggest_profile,
 )
 from apps.core.wine_settings import _slugify
+from apps.ui.icon_browser_dialog import IconBrowserDialog
 from apps.ui.wine_settings_editor import WineSettingsEditor
 
 
@@ -108,6 +111,12 @@ class GameDataPage(QWizardPage):
         self.setTitle("Játék adatai")
 
         self.name_edit = QLineEdit()
+        self.description_edit = QPlainTextEdit()
+        self.description_edit.setPlaceholderText(
+            "Rövid leírás, ez jelenik meg a kártya alján (nem kötelező).\n"
+            "pl.: A Duke Nukem 3D egy first-person shooter videójáték"
+        )
+        self.description_edit.setFixedHeight(72)
         self.executable_edit = QLineEdit()
         self.disc_exe_edit = QLineEdit()
         self.icon_edit = QLineEdit()
@@ -130,7 +139,7 @@ class GameDataPage(QWizardPage):
         executable_button = QPushButton("Tallózás…")
         executable_button.clicked.connect(self._browse_executable)
 
-        icon_button = QPushButton("Tallózás…")
+        icon_button = QPushButton("Ikontallózó…")
         icon_button.clicked.connect(self._browse_icon)
 
         executable_row = QWidget()
@@ -147,6 +156,7 @@ class GameDataPage(QWizardPage):
 
         self.form = QFormLayout()
         self.form.addRow("Játék neve:", self.name_edit)
+        self.form.addRow("Leírás:", self.description_edit)
         self.form.addRow(self.executable_label, executable_row)
         self.form.addRow(self.disc_exe_label, self.disc_exe_edit)
         self.form.addRow("Ikonfájl:", icon_row)
@@ -265,15 +275,15 @@ class GameDataPage(QWizardPage):
             self.executable_edit.setText(file_path)
 
     def _browse_icon(self) -> None:
-        file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Ikonfájl kiválasztása",
-            str(Path.home()),
-            "Képfájlok (*.png *.jpg *.jpeg *.svg *.ico);;Minden fájl (*)",
-        )
+        dialog = IconBrowserDialog(self.icon_edit.text().strip() or None, self)
 
-        if file_path:
-            self.icon_edit.setText(file_path)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        chosen = dialog.selected_path()
+
+        if chosen is not None:
+            self.icon_edit.setText(chosen)
 
     # --- ellenőrzés ------------------------------------------------------
 
@@ -456,6 +466,7 @@ class AddGameWizard(QWizard):
             "name": name,
             "executable_path": path,
             "icon_path": page.icon_edit.text().strip(),
+            "description": page.description_edit.toPlainText().strip(),
             "type": game_type,
             "desktop_path": "",
         }
