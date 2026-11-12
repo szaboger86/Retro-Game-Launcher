@@ -403,8 +403,29 @@ def build_wine_exec_string(game: dict, executable_path: str, quote) -> str:
     return f"env {' '.join(env_parts)} {command}"
 
 
+def _drive_marked_as_cdrom(game: dict, letter: str) -> bool:
+    """Igaz, ha a prefix registryjében a meghajtó már CD-ROM típusú (nem kell Wine-t indítani)."""
+
+    try:
+        text = (wine_prefix_path(game) / "system.reg").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+    wanted = f'"{letter}:"="cdrom"'.lower()
+    return any(line.strip().lower() == wanted for line in text.splitlines())
+
+
 def mark_drive_as_cdrom(game: dict, letter: str = "r") -> None:
-    """A prefix ISO-meghajtóját (R:) CD-ROM típusúnak jelöli (lemezellenőrzésekhez)."""
+    """
+    A prefix ISO-meghajtóját (R:) CD-ROM típusúnak jelöli (lemezellenőrzésekhez).
+
+    A wineserver a meghajtók típusát csak induláskor olvassa be, ezért a jelölés
+    után megvárjuk, hogy az átmenetileg elindított wineserver leálljon; így a játék
+    már friss szerverrel indul, és látja a CD-t (különben csak a második indításkor).
+    """
+
+    if _drive_marked_as_cdrom(game, letter):
+        return
 
     try:
         subprocess.run(
@@ -417,6 +438,9 @@ def mark_drive_as_cdrom(game: dict, letter: str = "r") -> None:
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         logger.warning("A D: meghajtó CD-ROM jelölése nem sikerült: %s", error)
+        return
+
+    wait_for_prefix_processes(game, timeout=20)
 
 
 def start_wine_installer(game: dict, installer_path: str) -> subprocess.Popen:
