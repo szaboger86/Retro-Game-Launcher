@@ -68,7 +68,9 @@ def reload_games(window):
 
         grid_item = QListWidgetItem(name)
         grid_item.setData(GAME_ROLE, game)
-        grid_item.setToolTip(f"{name}\n{game_type_label(game_type)}")
+        description = str(game.get("description", "") or "").strip()
+        tooltip = f"{name}\n{game_type_label(game_type)}"
+        grid_item.setToolTip(f"{tooltip}\n\n{description}" if description else tooltip)
         window.games_grid.addItem(grid_item)
 
     window._update_status_bar()

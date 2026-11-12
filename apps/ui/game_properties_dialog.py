@@ -7,8 +7,11 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDialog,
+    QGroupBox,
+    QPlainTextEdit,
+    QScrollArea,
+    QTabWidget,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -25,6 +28,8 @@ from PySide6.QtWidgets import (
 from apps.core.wine_game_finder import find_game_candidates
 from apps.core.wine_settings import wine_env_for_game, wine_prefix_path
 from apps.ui.game_exe_picker import choose_game_exe
+from apps.ui.icon_browser_dialog import IconBrowserDialog
+from apps.ui.wine_settings_editor import WineSettingsEditor
 
 
 class IconPreview(QWidget):
@@ -43,9 +48,9 @@ class IconPreview(QWidget):
         self._label.setStyleSheet(
             """
             QLabel#iconPreviewLabel {
-                border: 1px solid #b8b8b8;
-                border-radius: 4px;
-                background: #f7f7f7;
+                border: 1px solid rgba(128, 128, 128, 90);
+                border-radius: 8px;
+                background: palette(base);
             }
             """
         )
@@ -68,8 +73,8 @@ class IconPreview(QWidget):
 
             if not pixmap.isNull():
                 scaled = pixmap.scaled(
-                    64,
-                    64,
+                    230,
+                    92,
                     Qt.AspectRatioMode.KeepAspectRatio,
                     Qt.TransformationMode.SmoothTransformation,
                 )
@@ -85,41 +90,32 @@ class GamePropertiesDialog(QDialog):
         super().__init__(parent)
 
         self.setWindowTitle("Tulajdonságok")
-        self.setMinimumWidth(680)
+        self.setMinimumSize(700, 620)
 
         self._original_game = dict(game)
-        self._icon_path: str | None = self._get_value(
-            game,
-            "icon_path",
-            "icon",
-            "icon_file",
-        )
+        self._is_wine = str(game.get("type", "")).lower() == "wine"
+        self._icon_path: str | None = self._get_value(game, "icon_path", "icon", "icon_file")
 
         self.name_edit = QLineEdit()
         self.name_edit.setText(self._get_value(game, "name", "title") or "")
 
+        self.description_edit = QPlainTextEdit()
+        self.description_edit.setPlaceholderText(
+            "Rövid leírás, ez jelenik meg a kártya alján.\n"
+            "pl.: A Duke Nukem 3D egy first-person shooter videójáték"
+        )
+        self.description_edit.setPlainText(str(game.get("description", "") or ""))
+        self.description_edit.setFixedHeight(84)
+
         self.launch_type_edit = QLineEdit()
         self.launch_type_edit.setReadOnly(True)
         self.launch_type_edit.setText(
-            self._get_value(
-                game,
-                "type",
-                "launcher_type",
-                "launch_type",
-            )
-            or "native"
+            self._get_value(game, "type", "launcher_type", "launch_type") or "native"
         )
 
         self.executable_edit = QLineEdit()
         self.executable_edit.setText(
-            self._get_value(
-                game,
-                "executable_path",
-                "executable",
-                "exec_path",
-                "path",
-            )
-            or ""
+            self._get_value(game, "executable_path", "executable", "exec_path", "path") or ""
         )
 
         self.browse_executable_button = QPushButton("Tallózás...")
@@ -127,124 +123,54 @@ class GamePropertiesDialog(QDialog):
 
         self.rescan_executable_button = QPushButton("Játék .exe újrakeresése")
         self.rescan_executable_button.clicked.connect(self._rescan_executable)
-        self.rescan_executable_button.setVisible(
-            self.launch_type_edit.text().strip().lower() == "wine"
-        )
-
-        self.prefix_label = QLabel(f"Wine-prefix (itt van a telepített játék):\n{wine_prefix_path(game)}")
-        self.prefix_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.prefix_label.setWordWrap(True)
-        self.prefix_label.setVisible(self.launch_type_edit.text().strip().lower() == "wine")
-
-        self.winecfg_button = QPushButton("Wine-konfiguráció megnyitása (winecfg)")
-        self.winecfg_button.clicked.connect(self._open_winecfg)
-        self.winecfg_button.setVisible(
-            self.launch_type_edit.text().strip().lower() == "wine"
-        )
-
-        self.fullscreen_checkbox = QCheckBox("Teljes képernyő (Wine, virtuális asztal nélkül)")
-        self.fullscreen_checkbox.setChecked(
-            bool((game.get("wine_settings") or {}).get("fullscreen"))
-        )
-        self.fullscreen_checkbox.setVisible(
-            self.launch_type_edit.text().strip().lower() == "wine"
-        )
-
-        self.gamescope_checkbox = QCheckBox(
-            "Skálázás teljes képernyőre (gamescope, Wayland alatt kis felbontású játékhoz)"
-        )
-        self.gamescope_checkbox.setChecked(
-            bool((game.get("wine_settings") or {}).get("gamescope"))
-        )
-        self.gamescope_checkbox.setVisible(
-            self.launch_type_edit.text().strip().lower() == "wine"
-        )
-
-        # A játék saját felbontása: a gamescope ekkora képet skáláz a képernyőre.
-        self.resolution_combo = QComboBox()
-        self.resolution_combo.setEditable(True)
-        self.resolution_combo.addItems(
-            ["auto", "640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080"]
-        )
-        self.resolution_combo.setCurrentText(
-            str((game.get("wine_settings") or {}).get("resolution", "1024x768"))
-        )
-        self.resolution_combo.setVisible(
-            self.launch_type_edit.text().strip().lower() == "wine"
-        )
+        self.rescan_executable_button.setVisible(self._is_wine)
 
         self.icon_preview = IconPreview()
         self.icon_preview.clicked.connect(self._choose_icon)
 
         self.icon_path_label = QLabel()
         self.icon_path_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.icon_path_label.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-        )
+        self.icon_path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.icon_path_label.setWordWrap(True)
 
-        self.browse_icon_button = QPushButton("Ikon módosítása...")
+        self.browse_icon_button = QPushButton("Ikontallózó...")
         self.browse_icon_button.clicked.connect(self._choose_icon)
 
-        # checkbox szöveg, és kezdő állapot:
-        self.create_desktop_shortcut_checkbox = QCheckBox(
-            "Parancsikon az asztalon"
-        )
+        self.create_desktop_shortcut_checkbox = QCheckBox("Parancsikon az asztalon")
         self.create_desktop_shortcut_checkbox.setChecked(
             self._shortcut_exists(game, "desktop_icon_path")
         )
 
-        self.create_menu_shortcut_checkbox = QCheckBox(
-            "Megjelenítés az alkalmazásmenüben"
-        )
-        self.create_menu_shortcut_checkbox.setChecked(
-            self._shortcut_exists(game, "desktop_path")
-        )
+        self.create_menu_shortcut_checkbox = QCheckBox("Megjelenítés az alkalmazásmenüben")
+        self.create_menu_shortcut_checkbox.setChecked(self._shortcut_exists(game, "desktop_path"))
+
+        # Wine fül (csak Windows-os játéknál)
+        self.wine_editor: WineSettingsEditor | None = None
+
+        if self._is_wine:
+            self.wine_editor = WineSettingsEditor()
+            self.wine_editor.load(dict(game.get("wine_settings") or {}))
+
+            self.prefix_label = QLabel(
+                f"Wine-prefix (itt van a telepített játék):\n{wine_prefix_path(game)}"
+            )
+            self.prefix_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            self.prefix_label.setWordWrap(True)
+
+            self.winecfg_button = QPushButton("Wine-konfiguráció megnyitása (winecfg)")
+            self.winecfg_button.clicked.connect(self._open_winecfg)
 
         self._update_icon_preview()
         self._build_ui()
 
+    # --- felépítés ---------------------------------------------------------
+
     def _build_ui(self) -> None:
-        main_layout = QVBoxLayout(self)
+        tabs = QTabWidget()
+        tabs.addTab(self._build_general_tab(), "Általános")
 
-        form_layout = QFormLayout()
-        form_layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
-
-        form_layout.addRow("Név:", self.name_edit)
-        form_layout.addRow("Indítás típusa:", self.launch_type_edit)
-
-        executable_layout = QHBoxLayout()
-        executable_layout.addWidget(self.executable_edit, stretch=1)
-        executable_layout.addWidget(self.browse_executable_button)
-
-        form_layout.addRow("Elérési út:", executable_layout)
-        form_layout.addRow("", self.rescan_executable_button)
-        form_layout.addRow("", self.winecfg_button)
-        form_layout.addRow("", self.prefix_label)
-        form_layout.addRow("", self.fullscreen_checkbox)
-        form_layout.addRow("", self.gamescope_checkbox)
-        form_layout.addRow("Játék felbontása:", self.resolution_combo)
-
-        main_layout.addLayout(form_layout)
-
-        main_layout.addSpacing(14)
-
-        main_layout.addWidget(QLabel("Ikon:"))
-        main_layout.addWidget(self.icon_preview, alignment=Qt.AlignmentFlag.AlignCenter)
-        main_layout.addWidget(self.icon_path_label)
-        main_layout.addWidget(
-            self.browse_icon_button,
-            alignment=Qt.AlignmentFlag.AlignCenter,
-        )
-
-        main_layout.addSpacing(14)
-
-        shortcuts_label = QLabel("Parancsikonok:")
-        main_layout.addWidget(shortcuts_label)
-        main_layout.addWidget(self.create_desktop_shortcut_checkbox)
-        main_layout.addWidget(self.create_menu_shortcut_checkbox)
-
-        main_layout.addStretch(1)
+        if self._is_wine:
+            tabs.addTab(self._build_wine_tab(), "Wine")
 
         cancel_button = QPushButton("Mégse")
         cancel_button.clicked.connect(self.reject)
@@ -258,37 +184,82 @@ class GamePropertiesDialog(QDialog):
         buttons_layout.addWidget(cancel_button)
         buttons_layout.addWidget(save_button)
 
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(16, 16, 16, 16)
+        main_layout.setSpacing(12)
+        main_layout.addWidget(tabs, 1)
         main_layout.addLayout(buttons_layout)
+
+    def _build_general_tab(self) -> QWidget:
+        info_box = QGroupBox("Játék")
+        info_form = QFormLayout(info_box)
+        info_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        info_form.addRow("Név:", self.name_edit)
+        info_form.addRow("Leírás:", self.description_edit)
+        info_form.addRow("Indítás típusa:", self.launch_type_edit)
+
+        executable_layout = QHBoxLayout()
+        executable_layout.addWidget(self.executable_edit, stretch=1)
+        executable_layout.addWidget(self.browse_executable_button)
+        info_form.addRow("Elérési út:", executable_layout)
+        info_form.addRow("", self.rescan_executable_button)
+
+        icon_box = QGroupBox("Ikon")
+        icon_layout = QVBoxLayout(icon_box)
+        icon_layout.addWidget(self.icon_preview, alignment=Qt.AlignmentFlag.AlignCenter)
+        icon_layout.addWidget(self.icon_path_label)
+        icon_layout.addWidget(self.browse_icon_button, alignment=Qt.AlignmentFlag.AlignCenter)
+
+        shortcuts_box = QGroupBox("Parancsikonok")
+        shortcuts_layout = QVBoxLayout(shortcuts_box)
+        shortcuts_layout.addWidget(self.create_desktop_shortcut_checkbox)
+        shortcuts_layout.addWidget(self.create_menu_shortcut_checkbox)
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.addWidget(info_box)
+        layout.addWidget(icon_box)
+        layout.addWidget(shortcuts_box)
+        layout.addStretch(1)
+
+        return tab
+
+    def _build_wine_tab(self) -> QWidget:
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.addWidget(self.wine_editor)
+        layout.addWidget(self.winecfg_button)
+        layout.addWidget(self.prefix_label)
+        layout.addStretch(1)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(content)
+
+        return scroll
+
+    # --- adatok ------------------------------------------------------------
 
     def data(self) -> dict:
         updated_game = dict(self._original_game)
 
         updated_game["name"] = self.name_edit.text().strip()
+        updated_game["description"] = self.description_edit.toPlainText().strip()
         updated_game["executable_path"] = self.executable_edit.text().strip()
         updated_game["icon_path"] = self._icon_path or ""
 
-        if self.fullscreen_checkbox.isVisible() or self.launch_type_edit.text().strip().lower() == "wine":
-            wine_settings = dict(updated_game.get("wine_settings") or {})
-            wine_settings["fullscreen"] = self.fullscreen_checkbox.isChecked()
-            wine_settings["gamescope"] = self.gamescope_checkbox.isChecked()
-
-            resolution = self.resolution_combo.currentText().strip().lower().replace(" ", "")
-            width, _, height = resolution.partition("x")
-
-            if resolution == "auto":
-                wine_settings["resolution"] = "auto"
-            elif width.isdigit() and height.isdigit():
-                wine_settings["resolution"] = f"{width}x{height}"
-            updated_game["wine_settings"] = wine_settings
+        if self.wine_editor is not None:
+            updated_game["wine_settings"] = self.wine_editor.settings()
 
         # Az indítás típusát szándékosan nem módosítjuk.
-        # Csak megjelenítjük readonly mezőben.
         return updated_game
 
     def should_create_desktop_shortcut(self) -> bool:
         return self.create_desktop_shortcut_checkbox.isChecked()
 
-
+    def should_create_menu_shortcut(self) -> bool:
+        return self.create_menu_shortcut_checkbox.isChecked()
 
     @staticmethod
     def _shortcut_exists(game: dict, *keys: str) -> bool:
@@ -302,11 +273,6 @@ class GamePropertiesDialog(QDialog):
                 return True
 
         return False
-
-
-
-    def should_create_menu_shortcut(self) -> bool:
-        return self.create_menu_shortcut_checkbox.isChecked()
 
     def _open_winecfg(self) -> None:
         """A játék Wine-prefixének saját beállítóablaka (winecfg)."""
@@ -360,23 +326,17 @@ class GamePropertiesDialog(QDialog):
             self.executable_edit.setText(chosen)
 
     def _choose_icon(self) -> None:
-        start_dir = (
-            str(Path(self._icon_path).parent)
-            if self._icon_path
-            else str(Path.home())
-        )
+        dialog = IconBrowserDialog(self._icon_path, self)
 
-        file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Ikon kiválasztása",
-            start_dir,
-            "Ikonok és képek (*.ico *.png *.jpg *.jpeg *.svg);;Minden fájl (*)",
-        )
-
-        if not file_path:
+        if dialog.exec() != QDialog.Accepted:
             return
 
-        self._icon_path = file_path
+        chosen = dialog.selected_path()
+
+        if chosen is None:
+            return
+
+        self._icon_path = chosen or None
         self._update_icon_preview()
 
     def _update_icon_preview(self) -> None:

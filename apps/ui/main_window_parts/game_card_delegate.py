@@ -23,7 +23,7 @@ from apps.ui.theme import ACCENT, is_dark
 GAME_ROLE = Qt.ItemDataRole.UserRole
 
 CARD_WIDTH = 210
-CARD_HEIGHT = 260
+CARD_HEIGHT = 300
 CARD_MARGIN = 8
 COVER_HEIGHT = 170
 RADIUS = 12
@@ -38,6 +38,39 @@ _BADGE_COLORS = {
 
 def info_button_rect(card: QRect) -> QRect:
     return QRect(card.right() - 34, card.top() + 8, 26, 26)
+
+
+def _wrap_lines(text: str, font: QFont, width: int, max_lines: int) -> list[str]:
+    """Szószerinti sortörés; az utolsó megengedett sor végét "..."-ra rövidíti."""
+
+    metrics = QFontMetrics(font)
+    words = text.split()
+    lines: list[str] = []
+    current = ""
+
+    for index, word in enumerate(words):
+        candidate = f"{current} {word}".strip()
+
+        if metrics.horizontalAdvance(candidate) <= width:
+            current = candidate
+            continue
+
+        if current:
+            lines.append(current)
+
+        current = word
+
+        if len(lines) == max_lines - 1:
+            current = " ".join(words[index:])
+            break
+
+    if current:
+        lines.append(current)
+
+    lines = lines[:max_lines]
+    lines[-1:] = [metrics.elidedText(lines[-1], Qt.TextElideMode.ElideRight, width)] if lines else []
+
+    return lines
 
 
 class GameCardDelegate(QStyledItemDelegate):
@@ -102,6 +135,29 @@ class GameCardDelegate(QStyledItemDelegate):
             name, Qt.TextElideMode.ElideRight, name_rect.width()
         )
         painter.drawText(name_rect, Qt.AlignmentFlag.AlignCenter, elided)
+
+        # Leírás: legfeljebb két sor, a végén "..." ha hosszabb
+        description = str(game.get("description", "") or "").strip()
+
+        if description:
+            description_font = QFont(option.font)
+            description_font.setPointSizeF(max(option.font.pointSizeF() - 1, 7))
+            painter.setFont(description_font)
+            muted = QColor(palette.color(QPalette.ColorRole.Text))
+            muted.setAlpha(170)
+            painter.setPen(muted)
+
+            line_height = QFontMetrics(description_font).height()
+            lines = _wrap_lines(description, description_font, card.width() - 24, 3)
+
+            for number, line in enumerate(lines):
+                line_rect = QRect(
+                    card.left() + 12,
+                    name_rect.bottom() + 2 + number * line_height,
+                    card.width() - 24,
+                    line_height,
+                )
+                painter.drawText(line_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, line)
 
         # Futtató jelvénye
         self._paint_badge(painter, option, card, game)
