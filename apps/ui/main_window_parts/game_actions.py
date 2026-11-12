@@ -57,6 +57,7 @@ from apps.core.iso_mount import link_cdrom_drive, mount_iso, mount_point_for, un
 from apps.core.wine_settings import (
     WINE_PREFIXES_DIR,
     _slugify,
+    apply_wine_settings,
     build_wine_command,
     mark_drive_as_cdrom,
     wine_env_for_game,
@@ -641,6 +642,42 @@ def _mount_game_iso_if_needed(game):
         logger.warning("Az ISO felcsatolása indításkor nem sikerült: %s", error)
 
 
+def _ensure_wine_prefix(window, game) -> bool:
+    """
+    Ha a Wine-prefix még nem létezik (pl. a játéklista betöltése után, mert a
+    prefixek nem részei a listának), indítás előtt a profil szerint létrehozza.
+    Nélküle a Wine egy alapértelmezett, 64 bites prefixet hozna létre a profil
+    (architektúra, winetricks, Windows-verzió) nélkül. Hamis, ha megszakították.
+    """
+
+    if (wine_prefix_path(game) / "system.reg").exists():
+        return True
+
+    if window is not None:
+        dialog = WineInstallDialog(game, None, window)
+        dialog.exec()
+
+        if dialog.was_cancelled:
+            return False
+
+        if dialog.error:
+            QMessageBox.warning(
+                window,
+                "Wine-prefix",
+                f"A prefix előkészítése nem sikerült teljesen:\n\n{dialog.error}\n\n"
+                "A játék ettől még megpróbál elindulni.",
+            )
+
+        return True
+
+    try:
+        apply_wine_settings(game)
+    except Exception as error:
+        logger.warning("A prefix előkészítése nem sikerült: %s", error)
+
+    return True
+
+
 def launch_game(window, game, use_desktop_entry=True):
     """
     Elindítja a megadott játékot.
@@ -678,6 +715,9 @@ def launch_game(window, game, use_desktop_entry=True):
     if game_type == "wine" and game.get("disc_executable"):
         # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni.
         _mount_game_iso_if_needed(game)
+
+    if game_type == "wine" and not _ensure_wine_prefix(window, game):
+        return
 
     if use_desktop_entry and desktop_path and Path(desktop_path).exists():
         subprocess.Popen(["gtk-launch", Path(desktop_path).stem])
@@ -815,5 +855,8 @@ def import_games(window):
     QMessageBox.information(
         window,
         "Játéklista betöltve",
-        "A játéklista betöltése sikerült.",
+        "A játéklista betöltése sikerült.\n\n"
+        "A Wine-prefixek (telepített játékok) nem részei a listának: a Wine-os "
+        "játékok prefixe az első indításkor a profil szerint újra létrejön. "
+        "Telepítős játékot ilyenkor újra kell telepíteni.",
     )
