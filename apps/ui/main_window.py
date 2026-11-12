@@ -87,6 +87,10 @@ class MainWindow(QMainWindow):
 
         self._set_window_icon()
 
+        # Futtatástól függ hogy a címsorba megjelenik-e a Fejlesztői felirat
+        # VSCode-ból futtatva ágfügetlenül ott van
+        # Telepített appba viszont nincs
+
         self.setWindowTitle("Retro Game Launcher (fejlesztői példány)" if IS_DEV_INSTANCE else "Retro Game Launcher")
         self.resize(1100, 720)
 
