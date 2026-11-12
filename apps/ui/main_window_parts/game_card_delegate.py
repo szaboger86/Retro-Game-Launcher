@@ -122,7 +122,7 @@ class GameCardDelegate(QStyledItemDelegate):
 
         if pixmap is not None:
             # A teljes kép látszik (nincs levágás), sötét háttéren.
-            painter.fillRect(rect, QColor(0, 0, 0, 90))
+            painter.fillRect(rect, QColor(24, 30, 34))
             scaled = pixmap.scaled(
                 rect.size(),
                 Qt.AspectRatioMode.KeepAspectRatio,

@@ -77,6 +77,15 @@ def apply_theme(theme: str) -> None:
     app.setStyle("Fusion")
     app.setPalette(_light_palette() if theme == THEME_LIGHT else _dark_palette())
 
+    # A saját stílusleírású widgetek (címek, gombok) a Qt-nál megtartják a régi
+    # palettát, ha menet közben váltunk; a stílusleírás újraalkalmazása frissíti őket.
+    for widget in app.allWidgets():
+        stylesheet = widget.styleSheet()
+
+        if stylesheet:
+            widget.setStyleSheet("")
+            widget.setStyleSheet(stylesheet)
+
 
 def is_dark(palette: QPalette) -> bool:
     return palette.color(QPalette.ColorRole.Window).lightness() < 128
