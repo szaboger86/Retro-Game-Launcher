@@ -15,7 +15,50 @@ Frissítéskor ellenőrizendő:
 
 """
 
+import os
 import sys
+from pathlib import Path
+
+
+def _apply_data_option() -> None:
+    """
+    `--data installed|dev|<mappa>`: melyik adatmappát használja a program.
+
+    - installed: a telepített program adatai (~/.local/share/retro-game-launcher)
+    - dev: a forráskódos példány adatai (a projekt dev-data mappája; ez az alapértelmezés)
+    - <mappa>: tetszőleges adatmappa
+
+    Az `apps` modulok importálása előtt kell lefutnia, mert az adatmappa importáláskor
+    dől el. A kapcsolót kiveszi az argumentumok közül.
+    """
+
+    value = None
+
+    for index, argument in enumerate(sys.argv[1:], start=1):
+        if argument == "--data" and index + 1 < len(sys.argv):
+            value = sys.argv[index + 1]
+            del sys.argv[index:index + 2]
+            break
+
+        if argument.startswith("--data="):
+            value = argument.split("=", 1)[1]
+            del sys.argv[index]
+            break
+
+    if value is None:
+        return
+
+    if value == "installed":
+        os.environ["RETRO_GAME_LAUNCHER_DATA_DIR"] = str(
+            Path.home() / ".local" / "share" / "retro-game-launcher"
+        )
+    elif value == "dev":
+        os.environ.pop("RETRO_GAME_LAUNCHER_DATA_DIR", None)
+    else:
+        os.environ["RETRO_GAME_LAUNCHER_DATA_DIR"] = str(Path(value).expanduser())
+
+
+_apply_data_option()
 
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
