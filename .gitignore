@@ -36,3 +36,6 @@ Thumbs.db
 
 # Játékok
 Games/
+
+# Fejlesztői példány adatai (játéklista, Wine-prefixek, ISO-csatolások)
+dev-data/

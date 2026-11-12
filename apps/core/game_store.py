@@ -11,9 +11,12 @@ from pathlib import Path
 
 
 # A telepített program (.deb) adatmappája. A forráskódból futtatott (fejlesztői)
-# példány külön mappát kap, hogy a kettő ne írja egymás játéklistáját, prefixeit.
+# példány a projektmappán belüli "dev-data" mappát használja (a .gitignore-ban van),
+# így a kettő nem írja egymás játéklistáját, prefixeit.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
 INSTALLED_DATA_DIR = Path.home() / ".local" / "share" / "retro-game-launcher"
-DEV_DATA_DIR = Path.home() / ".local" / "share" / "retro-game-launcher-dev"
+DEV_DATA_DIR = PROJECT_ROOT / "dev-data"
 
 DATA_DIR_ENV = "RETRO_GAME_LAUNCHER_DATA_DIR"
 
@@ -135,65 +138,3 @@ def import_games_from_file(source_path: str | Path) -> None:
 
     save_games(data)
 
-
-def migrate_from_installed_data() -> bool:
-    """
-    A fejlesztői példány első indításakor átmásolja a telepített program játéklistáját
-    és beállításait, hogy ne üres listával induljon. A telepített adatokhoz nem nyúl.
-
-    - Csak a játéklista, a beállítások és az ikonok másolódnak; a Wine-prefixek és
-      az ISO-csatolások nem (ezek az első indításkor újra létrejönnek).
-    - A mappa útvonalai átíródnak az új adatmappára.
-    - A parancsikon-útvonalak törlődnek, hogy a fejlesztői példány ne kezelje
-      (ne törölje) a telepített program ikonjait.
-
-    Igazat ad vissza, ha történt másolás.
-    """
-
-    if not IS_DEV_INSTANCE or APP_DATA_DIR != DEV_DATA_DIR:
-        return False
-
-    source_games = INSTALLED_DATA_DIR / "games.json"
-
-    if GAMES_FILE.exists() or not source_games.is_file():
-        return False
-
-    try:
-        games = json.loads(source_games.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
-
-    if not isinstance(games, list):
-        return False
-
-    old, new = str(INSTALLED_DATA_DIR), str(DEV_DATA_DIR)
-
-    for game in games:
-        if not isinstance(game, dict):
-            continue
-
-        for key, value in list(game.items()):
-            if isinstance(value, str):
-                game[key] = value.replace(old, new)
-
-        game["desktop_path"] = ""
-        game.pop("desktop_icon_path", None)
-
-    APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    GAMES_FILE.write_text(json.dumps(games, ensure_ascii=False, indent=4), encoding="utf-8")
-
-    settings_file = INSTALLED_DATA_DIR / "settings.json"
-
-    if settings_file.is_file():
-        (APP_DATA_DIR / "settings.json").write_text(
-            settings_file.read_text(encoding="utf-8"), encoding="utf-8"
-        )
-
-    icons = INSTALLED_DATA_DIR / "icons"
-
-    if icons.is_dir():
-        import shutil
-
-        shutil.copytree(icons, APP_DATA_DIR / "icons", dirs_exist_ok=True)
-
-    return True
