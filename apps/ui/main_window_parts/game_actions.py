@@ -636,8 +636,12 @@ def _mount_game_iso_if_needed(game):
 
     try:
         mount_dir = mount_iso(iso_path, mount_point_for(_slugify(game.get("name", "game"))))
-        link_cdrom_drive(wine_prefix_path(game), mount_dir)
-        mark_drive_as_cdrom(game)
+
+        # A meghajtó beállítása a prefixbe ír: nem létező prefixnél kihagyjuk, hogy ne
+        # jöjjön létre egy alapértelmezett, profil nélküli prefix.
+        if (wine_prefix_path(game) / "system.reg").exists():
+            link_cdrom_drive(wine_prefix_path(game), mount_dir)
+            mark_drive_as_cdrom(game)
     except Exception as error:
         logger.warning("Az ISO felcsatolása indításkor nem sikerült: %s", error)
 
@@ -712,12 +716,14 @@ def launch_game(window, game, use_desktop_entry=True):
         )
         return
 
+    # A prefixet az ISO felcsatolása előtt kell létrehozni: a lemez beállítása már
+    # a prefixbe ír, és egy alapértelmezett, profil nélküli prefixet hozna létre.
+    if game_type == "wine" and not _ensure_wine_prefix(window, game):
+        return
+
     if game_type == "wine" and game.get("disc_executable"):
         # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni.
         _mount_game_iso_if_needed(game)
-
-    if game_type == "wine" and not _ensure_wine_prefix(window, game):
-        return
 
     if use_desktop_entry and desktop_path and Path(desktop_path).exists():
         subprocess.Popen(["gtk-launch", Path(desktop_path).stem])
