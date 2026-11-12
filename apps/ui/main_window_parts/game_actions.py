@@ -233,6 +233,41 @@ def selected_game(window):
 
 
 
+def _create_shortcut_safely(window, creator, game, title):
+    """
+    Parancsikon-létrehozás hibatűrően: ISO-s játéknál, ha az indítófájl még nincs
+    felcsatolva, felcsatolja és újra próbálja. Hiba esetén figyelmeztet, de nem
+    szakítja meg a mentést. Visszaadja az útvonalat, vagy None-t.
+    """
+
+    arguments = dict(
+        name=game["name"],
+        executable_path=game["executable_path"],
+        icon_path=game.get("icon_path", ""),
+        launcher_type=game.get("type", "native"),
+        wine_settings=game.get("wine_settings"),
+    )
+
+    try:
+        try:
+            return creator(**arguments)
+        except FileNotFoundError:
+            if not game.get("iso_path"):
+                raise
+
+            _mount_game_iso_if_needed(game)
+            return creator(**arguments)
+    except (OSError, ValueError) as error:
+        logger.warning("%s: %s", title, error)
+        QMessageBox.warning(
+            window,
+            title,
+            f"A parancsikon most nem hozható létre:\n\n{error}\n\n"
+            "A többi módosítás (pl. az ikon) elmentődik.",
+        )
+        return None
+
+
 def properties_selected_game(window):
     """
     Megnyitja a kijelölt játék Tulajdonságok ablakát.
@@ -286,15 +321,13 @@ def properties_selected_game(window):
     updated_game = dialog.data()
 
     if dialog.should_create_menu_shortcut():
-        desktop_path = create_menu_desktop_launcher(
-            name=updated_game["name"],
-            executable_path=updated_game["executable_path"],
-            icon_path=updated_game.get("icon_path", ""),
-            launcher_type=updated_game.get("type", "native"),
-            wine_settings=updated_game.get("wine_settings"),
+        desktop_path = _create_shortcut_safely(
+            window, create_menu_desktop_launcher, updated_game,
+            "Menü parancsikon létrehozása sikertelen",
         )
 
-        updated_game["desktop_path"] = str(desktop_path)
+        if desktop_path is not None:
+            updated_game["desktop_path"] = str(desktop_path)
     else:
         menu_shortcut_path = str(game.get("desktop_path", "") or "").strip()
 
@@ -318,15 +351,13 @@ def properties_selected_game(window):
 
 
     if dialog.should_create_desktop_shortcut():
-        desktop_icon_path = create_desktop_icon_launcher(
-            name=updated_game["name"],
-            executable_path=updated_game["executable_path"],
-            icon_path=updated_game.get("icon_path", ""),
-            launcher_type=updated_game.get("type", "native"),
-            wine_settings=updated_game.get("wine_settings"),
+        desktop_icon_path = _create_shortcut_safely(
+            window, create_desktop_icon_launcher, updated_game,
+            "Asztali parancsikon létrehozása sikertelen",
         )
 
-        updated_game["desktop_icon_path"] = str(desktop_icon_path)
+        if desktop_icon_path is not None:
+            updated_game["desktop_icon_path"] = str(desktop_icon_path)
 
     window.games[row] = updated_game
     save_games(window.games)
