@@ -25,6 +25,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow
 
 from apps.core.game_store import IS_DEV_INSTANCE, load_games
+from apps.version_info import APP_ID
 
 # Main_Window_parts:
 
@@ -112,6 +113,7 @@ class MainWindow(QMainWindow):
         icon_candidates = [
             Path(__file__).resolve().parents[2] / "assets" / "icons" / "game.png",
             Path(__file__).resolve().parents[2] / "packaging" / "icons" / "retro-game-launcher.png",
+            Path(f"/usr/share/icons/hicolor/256x256/apps/{APP_ID}.png"),
             Path("/usr/share/icons/hicolor/256x256/apps/retro-game-launcher.png"),
         ]
 
@@ -120,7 +122,7 @@ class MainWindow(QMainWindow):
                 self.setWindowIcon(QIcon(str(icon_path)))
                 return
 
-        self.setWindowIcon(QIcon.fromTheme("applications-games"))
+        self.setWindowIcon(QIcon.fromTheme(APP_ID, QIcon.fromTheme("applications-games")))
 
 
     def _update_status_bar(self):
