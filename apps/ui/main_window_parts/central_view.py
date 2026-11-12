@@ -49,10 +49,26 @@ from PySide6.QtWidgets import (
     QStackedWidget,
 )
 from PySide6.QtCore import QSize
+from PySide6.QtWidgets import QButtonGroup
 
-from apps.ui.main_window_parts.game_thumbnail import THUMB_SIZE
+from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
+from apps.ui.main_window_parts.game_card_delegate import (
+    CARD_HEIGHT,
+    CARD_MARGIN,
+    CARD_WIDTH,
+    GameCardDelegate,
+)
 
 from apps.ui.main_window_parts.game_helpers import game_type_label
+
+
+def _set_view_mode(window, mode: str) -> None:
+    from apps.ui.main_window_parts.game_list import apply_view_mode
+
+    settings = load_settings()
+    settings["view_mode"] = mode
+    save_settings(settings)
+    apply_view_mode(window)
 
 
 def setup_central_view(window):
@@ -109,13 +125,19 @@ def setup_central_view(window):
     # Miniatúrás (rács) nézet: ugyanazokat a játékokat mutatja, ugyanabban a sorrendben.
     window.games_grid = QListWidget()
     window.games_grid.setViewMode(QListView.ViewMode.IconMode)
-    window.games_grid.setIconSize(QSize(THUMB_SIZE, THUMB_SIZE))
-    window.games_grid.setGridSize(QSize(THUMB_SIZE + 48, THUMB_SIZE + 44))
+    window.games_grid.setGridSize(QSize(CARD_WIDTH + 2 * CARD_MARGIN, CARD_HEIGHT + 2 * CARD_MARGIN))
     window.games_grid.setResizeMode(QListView.ResizeMode.Adjust)
     window.games_grid.setMovement(QListView.Movement.Static)
-    window.games_grid.setWordWrap(True)
     window.games_grid.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-    window.games_grid.setMinimumHeight(220)
+    window.games_grid.setMouseTracking(True)
+    window.games_grid.setFrameShape(QListWidget.Shape.NoFrame)
+    window.games_grid.setMinimumHeight(CARD_HEIGHT + 2 * CARD_MARGIN + 8)
+
+    card_delegate = GameCardDelegate(window.games_grid)
+    card_delegate.info_clicked.connect(
+        lambda row: (window.games_grid.setCurrentRow(row), window._properties_selected_game())
+    )
+    window.games_grid.setItemDelegate(card_delegate)
     window.games_grid.itemDoubleClicked.connect(
         lambda _item: window._launch_game_from_row(window.games_grid.currentRow())
     )
@@ -148,10 +170,28 @@ def setup_central_view(window):
 
     layout.addLayout(top_layout)
 
+    # Nézetváltó (Miniatűr / Lista): ugyanazt a beállítást váltja, mint a Beállítások ablak.
+    window.view_grid_button = QPushButton("Miniatűr")
+    window.view_list_button = QPushButton("Lista")
+
+    view_group = QButtonGroup(window)
+    view_group.setExclusive(True)
+
+    for mode, button in ((VIEW_GRID, window.view_grid_button), (VIEW_LIST, window.view_list_button)):
+        button.setCheckable(True)
+        button.setStyleSheet(
+            "QPushButton { padding: 4px 14px; border: 1px solid rgba(128, 128, 128, 110);"
+            " border-radius: 4px; background: palette(button); }"
+            "QPushButton:hover { border-color: #4fb3c8; }"
+            "QPushButton:checked { border: 2px solid #4fb3c8; background: rgba(79, 179, 200, 55); }"
+        )
+        view_group.addButton(button)
+        button.clicked.connect(lambda _checked=False, selected_mode=mode: _set_view_mode(window, selected_mode))
+        top_layout.addWidget(button)
+
     layout.addWidget(games_title)
-    layout.addWidget(window.games_stack)
+    layout.addWidget(window.games_stack, 1)
     layout.addWidget(window.delete_button)
-    layout.addStretch()
 
     window.setCentralWidget(central_widget)
 

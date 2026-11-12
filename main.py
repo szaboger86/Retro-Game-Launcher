@@ -19,7 +19,9 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from apps.core.app_settings import load_settings
 from apps.ui.main_window import MainWindow
+from apps.ui.theme import apply_theme
 from apps.core.logger import setup_logging, get_logger
 
 def launch_by_name(name: str) -> int:
@@ -60,6 +62,9 @@ def main():
 
     # Qt alkalmazáspéldány létrehozása.
     app = QApplication(sys.argv)
+
+    # Téma (sötét / világos) a beállítások szerint.
+    apply_theme(load_settings()["theme"])
 
     # Főablak létrehozása.
     window = MainWindow()

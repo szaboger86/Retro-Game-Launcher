@@ -18,8 +18,11 @@ SETTINGS_FILE = APP_DATA_DIR / "settings.json"
 VIEW_GRID = "grid"   # miniatúrás (rács) nézet
 VIEW_LIST = "list"   # lista (táblázat) nézet
 
+THEMES = ("dark", "light")
+
 DEFAULT_SETTINGS = {
     "view_mode": VIEW_GRID,
+    "theme": "dark",
 }
 
 
@@ -36,6 +39,9 @@ def load_settings() -> dict:
 
     if settings.get("view_mode") not in (VIEW_GRID, VIEW_LIST):
         settings["view_mode"] = DEFAULT_SETTINGS["view_mode"]
+
+    if settings.get("theme") not in THEMES:
+        settings["theme"] = DEFAULT_SETTINGS["theme"]
 
     return settings
 

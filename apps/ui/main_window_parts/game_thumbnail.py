@@ -1,5 +1,7 @@
 """Miniatűr a rácsnézethez: a játék ikonja, ennek hiányában színes monogram."""
 
+from __future__ import annotations
+
 from pathlib import Path
 
 from PySide6.QtCore import QRect, Qt
@@ -20,6 +22,28 @@ def _initials(name: str) -> str:
         return words[0][:2].upper()
 
     return (words[0][0] + words[1][0]).upper()
+
+
+def monogram_color(name: str) -> QColor:
+    return QColor(_PALETTE[sum(ord(char) for char in str(name)) % len(_PALETTE)])
+
+
+def monogram_text(name: str) -> str:
+    return _initials(name)
+
+
+def game_cover_pixmap(game: dict) -> QPixmap | None:
+    """A játék ikon-/borítóképe, vagy None, ha nincs (ilyenkor monogram kell)."""
+
+    icon_path = str(game.get("icon_path", "") or "")
+
+    if icon_path and Path(icon_path).is_file():
+        pixmap = QPixmap(icon_path)
+
+        if not pixmap.isNull():
+            return pixmap
+
+    return None
 
 
 def game_thumbnail(game: dict) -> QIcon:

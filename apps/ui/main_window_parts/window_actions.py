@@ -34,6 +34,10 @@ def open_settings(window):
     from apps.ui.settings_dialog import SettingsDialog
 
     if SettingsDialog(window).exec():
+        from apps.core.app_settings import load_settings
+        from apps.ui.theme import apply_theme
+
+        apply_theme(load_settings()["theme"])
         apply_view_mode(window)
 
 

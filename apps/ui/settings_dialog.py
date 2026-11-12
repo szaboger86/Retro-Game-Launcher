@@ -21,6 +21,7 @@ from apps.core import midi_service
 from apps.core.game_store import APP_DATA_DIR
 from apps.core.wine_settings import WINE_PREFIXES_DIR
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
+from apps.ui.theme import THEME_DARK, THEME_LIGHT
 from apps.core.system_packages import install_packages_in_terminal
 
 
@@ -107,9 +108,23 @@ class SettingsDialog(QDialog):
         view_layout.addWidget(self.grid_radio)
         view_layout.addWidget(self.list_radio)
 
+        self.dark_radio = QRadioButton("Sötét")
+        self.light_radio = QRadioButton("Világos")
+
+        if self._settings["theme"] == THEME_LIGHT:
+            self.light_radio.setChecked(True)
+        else:
+            self.dark_radio.setChecked(True)
+
+        theme_box = QGroupBox("Téma")
+        theme_layout = QVBoxLayout(theme_box)
+        theme_layout.addWidget(self.dark_radio)
+        theme_layout.addWidget(self.light_radio)
+
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.addWidget(view_box)
+        layout.addWidget(theme_box)
         layout.addStretch()
 
         return page
@@ -253,5 +268,6 @@ class SettingsDialog(QDialog):
 
     def _accept(self) -> None:
         self._settings["view_mode"] = VIEW_LIST if self.list_radio.isChecked() else VIEW_GRID
+        self._settings["theme"] = THEME_LIGHT if self.light_radio.isChecked() else THEME_DARK
         save_settings(self._settings)
         self.accept()

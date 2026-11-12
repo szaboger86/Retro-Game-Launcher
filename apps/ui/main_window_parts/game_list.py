@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QListWidgetItem, QMenu, QPushButton, QTableWidgetI
 from apps.core.app_settings import VIEW_LIST, load_settings
 from apps.core.game_store import load_games
 from apps.ui.main_window_parts.game_helpers import game_type_label
-from apps.ui.main_window_parts.game_thumbnail import game_thumbnail
+from apps.ui.main_window_parts.game_card_delegate import GAME_ROLE
 
 
 def reload_games(window):
@@ -66,8 +66,8 @@ def reload_games(window):
         window.games_table.setItem(row, 1, type_item)
         window.games_table.setCellWidget(row, 2, launch_button)
 
-        grid_item = QListWidgetItem(game_thumbnail(game), name)
-        grid_item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
+        grid_item = QListWidgetItem(name)
+        grid_item.setData(GAME_ROLE, game)
         grid_item.setToolTip(f"{name}\n{game_type_label(game_type)}")
         window.games_grid.addItem(grid_item)
 
@@ -81,7 +81,12 @@ def apply_view_mode(window):
     """A beállított nézetet (rács / lista) jeleníti meg; a kijelölést átviszi."""
 
     row = current_row(window)
-    window.games_stack.setCurrentIndex(0 if load_settings()["view_mode"] == VIEW_LIST else 1)
+    list_mode = load_settings()["view_mode"] == VIEW_LIST
+    window.games_stack.setCurrentIndex(0 if list_mode else 1)
+
+    if hasattr(window, "view_list_button"):
+        window.view_list_button.setChecked(list_mode)
+        window.view_grid_button.setChecked(not list_mode)
 
     if row >= 0:
         window.games_table.selectRow(row)
