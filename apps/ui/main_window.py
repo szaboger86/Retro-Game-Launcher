@@ -87,7 +87,7 @@ class MainWindow(QMainWindow):
         self._set_window_icon()
 
         self.setWindowTitle("Retro Game Launcher ")
-        self.resize(760, 480)
+        self.resize(1100, 720)
 
         setup_menus(self)
         setup_status_bar(self)
