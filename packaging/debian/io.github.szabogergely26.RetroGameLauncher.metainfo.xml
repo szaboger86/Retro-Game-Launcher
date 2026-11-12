@@ -25,9 +25,9 @@
     <name>Gergely Szabó</name>
   </developer>
   <releases>
-    <release version="0.0.0" date="2026-06-03">
+    <release version="0.0.0" date="2026-11-12">
       <description>
-        <p>AppStream metaadat hozzáadása a grafikus szoftverközpontok támogatásához.</p>
+        <p>Kártyás játéklista, sötét és világos téma, Wine-profilok, telepítős és ISO-s Wine-játékok támogatása, bővített Tulajdonságok ablak.</p>
       </description>
     </release>
   </releases>

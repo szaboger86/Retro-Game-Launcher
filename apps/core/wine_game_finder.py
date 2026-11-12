@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import struct
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -136,26 +137,68 @@ def wine_path_to_unix(prefix: Path, windows_path: str) -> Path | None:
     return resolved
 
 
+def _read_cstring(data: bytes, offset: int, wide: bool = False) -> str:
+    if offset <= 0 or offset >= len(data):
+        return ""
+
+    if wide:
+        end = offset
+
+        while end + 1 < len(data) and data[end:end + 2] != b"\x00\x00":
+            end += 2
+
+        return data[offset:end].decode("utf-16-le", errors="replace")
+
+    end = data.find(b"\x00", offset)
+    end = len(data) if end == -1 else end
+
+    return data[offset:end].decode("cp1252", errors="replace")
+
+
 def _lnk_target(lnk_file: Path) -> str:
     """
     Visszaadja a .lnk cél Windows-os útvonalát (üres szöveg, ha nem sikerült).
 
-    A Wine által generált .lnk-ben a pylnk3 `path` tulajdonsága csak a
-    meghajtót adja ("C:"), a teljes útvonal a LinkInfo-ban van.
+    Saját, minimális olvasó a Microsoft [MS-SHLLINK] formátumhoz: csak a LinkInfo
+    helyi alapútvonalát olvassa ki. Nem kell hozzá külső csomag (a pylnk3-nak
+    nincs Debian-csomagja).
     """
 
-    import pylnk3
+    data = Path(lnk_file).read_bytes()
 
-    lnk = pylnk3.parse(str(lnk_file))
+    if len(data) < 0x4C or struct.unpack_from("<I", data, 0)[0] != 0x4C:
+        return ""
 
-    link_info = getattr(lnk, "_link_info", None)
-    base = getattr(link_info, "local_base_path", None) if link_info else None
+    link_flags = struct.unpack_from("<I", data, 0x14)[0]
+    offset = 0x4C
 
-    if base:
-        suffix = getattr(link_info, "common_path_suffix", None) or ""
-        return str(base) + str(suffix)
+    if link_flags & 0x01:  # HasLinkTargetIDList
+        offset += 2 + struct.unpack_from("<H", data, offset)[0]
 
-    return str(getattr(lnk, "path", "") or "")
+    if not link_flags & 0x02:  # HasLinkInfo
+        return ""
+
+    info = data[offset:offset + struct.unpack_from("<I", data, offset)[0]]
+
+    if len(info) < 28:
+        return ""
+
+    header_size, info_flags, _volume, local_base, _net, suffix = struct.unpack_from("<IIIIII", info, 4)
+
+    if not info_flags & 0x01:  # VolumeIDAndLocalBasePath
+        return ""
+
+    base = suffix_text = ""
+
+    if header_size >= 0x24 and len(info) >= 0x24:
+        local_base_unicode, suffix_unicode = struct.unpack_from("<II", info, 28)
+        base = _read_cstring(info, local_base_unicode, wide=True)
+        suffix_text = _read_cstring(info, suffix_unicode, wide=True)
+
+    base = base or _read_cstring(info, local_base)
+    suffix_text = suffix_text or _read_cstring(info, suffix)
+
+    return base + suffix_text
 
 
 def _shortcut_dirs(prefix: Path) -> list[Path]:
@@ -205,12 +248,6 @@ def _iter_lnk_files(prefix: Path):
 
 
 def candidates_from_shortcuts(prefix: Path) -> list[GameCandidate]:
-    try:
-        import pylnk3  # noqa: F401
-    except ImportError:
-        logger.warning("A pylnk3 nincs telepítve, a parancsikonok nem olvashatók.")
-        return []
-
     results: dict[Path, GameCandidate] = {}
 
     for lnk_file in _iter_lnk_files(Path(prefix)):
