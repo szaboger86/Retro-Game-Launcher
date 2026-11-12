@@ -36,6 +36,11 @@ Thumbs.db
 
 # Játékok
 Games/
+cover/
+icons/
 
 # Fejlesztői példány adatai (játéklista, Wine-prefixek, ISO-csatolások)
 dev-data/
+
+# Exportált játéklisták (Fájl > Játéklista mentése); a többi .json (pl. .vscode) marad
+*-games.json
