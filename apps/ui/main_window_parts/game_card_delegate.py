@@ -82,8 +82,11 @@ class GameCardDelegate(QStyledItemDelegate):
 
         # Borító vagy monogram, a kártya lekerekített tetejére vágva.
         cover_rect = QRect(card.left(), card.top(), card.width(), COVER_HEIGHT)
+        cover_clip = QPainterPath()
+        cover_clip.addRect(QRectF(cover_rect))
+
         painter.save()
-        painter.setClipPath(card_path)
+        painter.setClipPath(card_path.intersected(cover_clip))
         self._paint_cover(painter, cover_rect, game)
         painter.restore()
 
