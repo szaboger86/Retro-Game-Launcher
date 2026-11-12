@@ -229,14 +229,28 @@ def apply_wine_settings(
             logger.warning("A winetricks nincs telepítve, a komponensek kimaradtak: %s", verbs)
             raise RuntimeError("A winetricks nincs telepítve, ezért a profil komponensei kimaradtak.")
 
-        say("Komponensek telepítése (winetricks): " + ", ".join(verbs[:4])
-            + (" ..." if len(verbs) > 4 else "") + "\nEz percekig is eltarthat.")
-        code = _run(["winetricks", "-q", *verbs], env, 3600, should_cancel, output)
+        # Komponensenként külön futtatjuk: egyetlen hibás komponens (pl. a vcrun2012
+        # 64 bites telepítője Wine 10 alatt) ne állítsa meg az utána következőket.
+        failed: list[str] = []
 
-        if code not in (0, None):
+        for number, verb in enumerate(verbs, start=1):
+            if cancelled():
+                break
+
+            say(f"Komponens telepítése ({number}/{len(verbs)}): {verb}\nEz percekig is eltarthat.")
+            code = _run(["winetricks", "-q", verb], env, 1800, should_cancel, output)
+
+            if code not in (0, None):
+                failed.append(verb)
+
+                if output:
+                    output(f"[a(z) {verb} komponens hibával állt le (kód: {code}), a többi folytatódik]")
+
+        if failed:
             raise RuntimeError(
-                f"A winetricks hibával állt le (kód: {code}). A prefix használható, "
-                "de egyes komponensek hiányozhatnak."
+                "Egyes winetricks-komponensek nem települtek: " + ", ".join(failed) + ". "
+                "A többi települt, a prefix használható. Kézzel pótolható: "
+                "winetricks -q <komponens> (a játék WINEPREFIX-ével)."
             )
 
 
