@@ -23,9 +23,9 @@ from apps.ui.theme import ACCENT, is_dark
 GAME_ROLE = Qt.ItemDataRole.UserRole
 
 CARD_WIDTH = 210
-CARD_HEIGHT = 220
+CARD_HEIGHT = 260
 CARD_MARGIN = 8
-COVER_HEIGHT = 130
+COVER_HEIGHT = 170
 RADIUS = 12
 
 _BADGE_COLORS = {
@@ -121,9 +121,11 @@ class GameCardDelegate(QStyledItemDelegate):
         pixmap = game_cover_pixmap(game)
 
         if pixmap is not None:
+            # A teljes kép látszik (nincs levágás), sötét háttéren.
+            painter.fillRect(rect, QColor(0, 0, 0, 90))
             scaled = pixmap.scaled(
                 rect.size(),
-                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
             x = rect.left() + (rect.width() - scaled.width()) // 2
