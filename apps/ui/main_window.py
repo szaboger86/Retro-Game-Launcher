@@ -24,7 +24,7 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow
 
-from apps.core.game_store import load_games
+from apps.core.game_store import IS_DEV_INSTANCE, load_games
 
 # Main_Window_parts:
 
@@ -86,7 +86,7 @@ class MainWindow(QMainWindow):
 
         self._set_window_icon()
 
-        self.setWindowTitle("Retro Game Launcher ")
+        self.setWindowTitle("Retro Game Launcher (fejlesztői példány)" if IS_DEV_INSTANCE else "Retro Game Launcher")
         self.resize(1100, 720)
 
         setup_menus(self)

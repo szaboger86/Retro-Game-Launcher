@@ -11,8 +11,15 @@ import unicodedata
 import sys
 from pathlib import Path
 
+from apps.core.game_store import IS_DEV_INSTANCE
+
 
 APPLICATIONS_DIR = Path.home() / ".local" / "share" / "applications"
+
+# A fejlesztői példány saját parancsikon-fájlneveket használ, hogy ne írja felül
+# a telepített program ikonjait.
+DESKTOP_SUFFIX = "-dev" if IS_DEV_INSTANCE else ""
+DISPLAY_SUFFIX = " (dev)" if IS_DEV_INSTANCE else ""
 
 
 def _slugify_name(name: str) -> str:
@@ -128,7 +135,7 @@ def create_menu_desktop_launcher(
 
     APPLICATIONS_DIR.mkdir(parents=True, exist_ok=True)
 
-    desktop_filename = f"{_slugify_name(clean_name)}.desktop"
+    desktop_filename = f"{_slugify_name(clean_name)}{DESKTOP_SUFFIX}.desktop"
     desktop_path = APPLICATIONS_DIR / desktop_filename
 
     exec_command = build_exec_command(
@@ -138,7 +145,7 @@ def create_menu_desktop_launcher(
     desktop_lines = [
         "[Desktop Entry]",
         "Type=Application",
-        f"Name={clean_name}",
+        f"Name={clean_name}{DISPLAY_SUFFIX}",
         f"Exec={exec_command}",
         f"Path={Path(clean_executable).parent}",
         "Terminal=false",
@@ -187,13 +194,13 @@ def create_desktop_icon_launcher(
         executable_path, launcher_type, name=clean_name, wine_settings=wine_settings
     )
 
-    desktop_filename = f"{_slugify_name(clean_name)}.desktop"
+    desktop_filename = f"{_slugify_name(clean_name)}{DESKTOP_SUFFIX}.desktop"
     desktop_path = desktop_dir / desktop_filename
 
     desktop_lines = [
         "[Desktop Entry]",
         "Type=Application",
-        f"Name={clean_name}",
+        f"Name={clean_name}{DISPLAY_SUFFIX}",
         f"Exec={exec_command}",
         f"Path={Path(executable_path).parent}",
         "Terminal=false",

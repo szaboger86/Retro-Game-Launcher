@@ -20,6 +20,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from apps.core.app_settings import load_settings
+from apps.core.game_store import migrate_from_installed_data
 from apps.ui.main_window import MainWindow
 from apps.ui.theme import apply_theme
 from apps.core.logger import setup_logging, get_logger
@@ -62,6 +63,10 @@ def main():
 
     # Qt alkalmazáspéldány létrehozása.
     app = QApplication(sys.argv)
+
+    # Fejlesztői példány első indításakor a telepített program listájának másolata.
+    if migrate_from_installed_data():
+        logger.info("A telepített program játéklistája átmásolva a fejlesztői adatmappába")
 
     # Téma (sötét / világos) a beállítások szerint.
     apply_theme(load_settings()["theme"])

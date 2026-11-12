@@ -6,11 +6,38 @@ Első körben egyszerű JSON fájlba mentünk, mert ehhez a projekthez most bőv
 """
 
 import json
+import os
 from pathlib import Path
 
 
+# A telepített program (.deb) adatmappája. A forráskódból futtatott (fejlesztői)
+# példány külön mappát kap, hogy a kettő ne írja egymás játéklistáját, prefixeit.
+INSTALLED_DATA_DIR = Path.home() / ".local" / "share" / "retro-game-launcher"
+DEV_DATA_DIR = Path.home() / ".local" / "share" / "retro-game-launcher-dev"
+
+DATA_DIR_ENV = "RETRO_GAME_LAUNCHER_DATA_DIR"
+
+
+def _running_installed() -> bool:
+    """Igaz, ha a kód a rendszerbe telepítve fut (pl. /usr/share/retro-game-launcher)."""
+
+    return str(Path(__file__).resolve()).startswith("/usr/")
+
+
+def _resolve_data_dir() -> Path:
+    override = os.environ.get(DATA_DIR_ENV, "").strip()
+
+    if override:
+        return Path(override).expanduser()
+
+    return INSTALLED_DATA_DIR if _running_installed() else DEV_DATA_DIR
+
+
 # A felhasználó saját app-adat könyvtára.
-APP_DATA_DIR = Path.home() / ".local" / "share" / "retro-game-launcher"
+APP_DATA_DIR = _resolve_data_dir()
+
+# Igaz, ha ez nem a telepített, hanem a fejlesztői példány.
+IS_DEV_INSTANCE = APP_DATA_DIR != INSTALLED_DATA_DIR
 
 # Ebben lesznek a felvett játékok.
 GAMES_FILE = APP_DATA_DIR / "games.json"
@@ -107,3 +134,66 @@ def import_games_from_file(source_path: str | Path) -> None:
         raise ValueError("A kiválasztott fájl nem érvényes játéklista.")
 
     save_games(data)
+
+
+def migrate_from_installed_data() -> bool:
+    """
+    A fejlesztői példány első indításakor átmásolja a telepített program játéklistáját
+    és beállításait, hogy ne üres listával induljon. A telepített adatokhoz nem nyúl.
+
+    - Csak a játéklista, a beállítások és az ikonok másolódnak; a Wine-prefixek és
+      az ISO-csatolások nem (ezek az első indításkor újra létrejönnek).
+    - A mappa útvonalai átíródnak az új adatmappára.
+    - A parancsikon-útvonalak törlődnek, hogy a fejlesztői példány ne kezelje
+      (ne törölje) a telepített program ikonjait.
+
+    Igazat ad vissza, ha történt másolás.
+    """
+
+    if not IS_DEV_INSTANCE or APP_DATA_DIR != DEV_DATA_DIR:
+        return False
+
+    source_games = INSTALLED_DATA_DIR / "games.json"
+
+    if GAMES_FILE.exists() or not source_games.is_file():
+        return False
+
+    try:
+        games = json.loads(source_games.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+
+    if not isinstance(games, list):
+        return False
+
+    old, new = str(INSTALLED_DATA_DIR), str(DEV_DATA_DIR)
+
+    for game in games:
+        if not isinstance(game, dict):
+            continue
+
+        for key, value in list(game.items()):
+            if isinstance(value, str):
+                game[key] = value.replace(old, new)
+
+        game["desktop_path"] = ""
+        game.pop("desktop_icon_path", None)
+
+    APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    GAMES_FILE.write_text(json.dumps(games, ensure_ascii=False, indent=4), encoding="utf-8")
+
+    settings_file = INSTALLED_DATA_DIR / "settings.json"
+
+    if settings_file.is_file():
+        (APP_DATA_DIR / "settings.json").write_text(
+            settings_file.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+
+    icons = INSTALLED_DATA_DIR / "icons"
+
+    if icons.is_dir():
+        import shutil
+
+        shutil.copytree(icons, APP_DATA_DIR / "icons", dirs_exist_ok=True)
+
+    return True
