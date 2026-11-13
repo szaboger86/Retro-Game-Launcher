@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QUrl, Qt, Signal
-from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -92,7 +92,7 @@ class GamePropertiesDialog(QDialog):
         super().__init__(parent)
 
         self.setWindowTitle("Tulajdonságok")
-        self.setMinimumSize(700, 620)
+        self.setMinimumSize(700, 480)
 
         self._original_game = dict(game)
         self._is_wine = str(game.get("type", "")).lower() == "wine"
@@ -189,6 +189,23 @@ class GamePropertiesDialog(QDialog):
 
         self._update_icon_preview()
         self._build_ui()
+        self._fit_to_content()
+
+    # --- méret -------------------------------------------------------------
+
+    # A tartalmon kívüli rész: fülsáv, gombsor és margók (kb.).
+    CHROME_HEIGHT = 125
+
+    def _target_height(self, available: int) -> int:
+        """Az Általános fül tartalmának magassága + a keret, a képernyő magasságáig."""
+
+        wanted = self._general_content.sizeHint().height() + self.CHROME_HEIGHT
+        return max(self.minimumHeight(), min(wanted, int(available * 0.92)))
+
+    def _fit_to_content(self) -> None:
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        available = screen.availableGeometry().height() if screen is not None else 1000
+        self.resize(max(self.minimumWidth(), 760), self._target_height(available))
 
     # --- felépítés ---------------------------------------------------------
 
@@ -272,7 +289,16 @@ class GamePropertiesDialog(QDialog):
         layout.addWidget(shortcuts_box)
         layout.addStretch(1)
 
-        return tab
+        # Görgethető, hogy kis képernyőn se nyomódjon össze a tartalom; az ablak alapmérete
+        # a tartalom magassága (lásd _fit_to_content).
+        self._general_content = tab
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(tab)
+
+        return scroll
 
     def _build_wine_tab(self) -> QWidget:
         content = QWidget()
