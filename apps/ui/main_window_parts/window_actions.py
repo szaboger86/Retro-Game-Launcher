@@ -21,6 +21,7 @@
 
 
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 
 from apps.version_info import CURRENT_STATE
@@ -59,6 +60,27 @@ def show_about(window):
         "Névjegy",
         about_text,
     )
+
+
+# Súgó ablak (szerkeszthető játékinfók):
+def show_help(window):
+    """
+    A szerkeszthető súgó megnyitása. Egyetlen példány él; ha már nyitva van,
+    előtérbe hozzuk.
+    """
+
+    from apps.ui.help_window import HelpWindow
+
+    help_window = getattr(window, "_help_window", None)
+
+    if help_window is None:
+        help_window = HelpWindow(window)
+        help_window.setWindowFlag(Qt.WindowType.Window, True)
+        window._help_window = help_window
+
+    help_window.show()
+    help_window.raise_()
+    help_window.activateWindow()
 
 
 # Napló ablak:

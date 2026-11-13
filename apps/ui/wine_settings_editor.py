@@ -92,6 +92,14 @@ class WineSettingsEditor(QWidget):
         self.env_edit.setPlaceholderText("Soronként: NÉV=érték, pl. SDL_VIDEODRIVER=x11")
         self.env_edit.setFixedHeight(48)
 
+        self.keep_edit = QPlainTextEdit()
+        self.keep_edit.setPlaceholderText(
+            "Soronként egy fájl vagy mappa. Alapból a prefix felhasználói mappájához képest\n"
+            "(pl. Documents/My Games/Crysis/game.cfg); a C:/ előtag a drive_c-hez képest\n"
+            "(pl. C:/Program Files (x86)/Crytek/Crysis/Game/Config/diff_easy.cfg)."
+        )
+        self.keep_edit.setFixedHeight(64)
+
         basics = QGroupBox("Alap")
         basics_form = QFormLayout(basics)
         basics_form.addRow("Windows-verzió:", self.windows_combo)
@@ -116,6 +124,10 @@ class WineSettingsEditor(QWidget):
         advanced_layout.addWidget(self.registry_edit)
         advanced_layout.addWidget(QLabel("Környezeti változók:"))
         advanced_layout.addWidget(self.env_edit)
+        advanced_layout.addWidget(
+            QLabel("Megőrzendő fájlok (a Játéklista mentésébe kerülnek, újratelepítés után visszakerülnek):")
+        )
+        advanced_layout.addWidget(self.keep_edit)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -158,6 +170,21 @@ class WineSettingsEditor(QWidget):
         self.env_edit.setPlainText(
             "\n".join(f"{key}={value}" for key, value in (settings.get("env") or {}).items())
         )
+
+        self.keep_edit.setPlainText("\n".join(self._keep_paths_default()))
+
+    def _keep_paths_default(self) -> list:
+        settings = self._base
+
+        if settings.get("keep_paths") is not None:
+            return list(settings["keep_paths"])
+
+        if settings.get("profile"):
+            from apps.core.wine_profiles import settings_for_profile
+
+            return list(settings_for_profile(settings["profile"]).get("keep_paths") or [])
+
+        return []
 
     def settings(self) -> dict:
         result = copy.deepcopy(self._base)
@@ -208,9 +235,13 @@ class WineSettingsEditor(QWidget):
 
         result["env"] = env
 
+        result["keep_paths"] = _lines(self.keep_edit.toPlainText())
+
         # Üres listákat nem tárolunk, hogy a profil átlátható maradjon.
         for key in ("winetricks", "registry", "env"):
             if not result[key]:
                 result.pop(key)
+
+        # A keep_paths üresen is érvényes érték (kikapcsolja a profil alapértékét), ezért marad.
 
         return result

@@ -277,6 +277,68 @@ def candidates_from_shortcuts(prefix: Path) -> list[GameCandidate]:
     return list(results.values())
 
 
+_UNINSTALLER_NAME = re.compile(
+    r"(unins|uninst|uninstall|unwise|unvise|remove|eltavolit|eltávolít)", re.IGNORECASE
+)
+
+
+def find_uninstaller(prefix: Path, executable_path: str | Path | None = None) -> Path | None:
+    """
+    A játék saját eltávolítóprogramja a Wine-prefixben (pl. Inno Setup unins000.exe).
+
+    Először a Start menü / Asztal "...eltávolítása" parancsikonjait nézi, tartaléknak a
+    játék indítófájljának mappájában és a szülőmappáiban (a Program Files szintig)
+    keres unins*.exe fájlt. A Wine saját programjait (windows mappa) kihagyja.
+    """
+
+    prefix = Path(prefix).resolve()
+
+    for lnk_file in _iter_lnk_files(prefix):
+        try:
+            target = _lnk_target(lnk_file)
+        except Exception as error:  # sérült vagy szokatlan .lnk
+            logger.debug("A parancsikon nem olvasható (%s): %s", lnk_file, error)
+            continue
+
+        exe_path = wine_path_to_unix(prefix, target)
+
+        if (
+            exe_path is not None
+            and exe_path.suffix.lower() == ".exe"
+            and exe_path.is_file()
+            and not _is_ignored_dir(prefix, exe_path)
+            and (_UNINSTALLER_NAME.search(exe_path.name) or _UNINSTALLER_NAME.search(lnk_file.stem))
+        ):
+            return exe_path
+
+    if not executable_path:
+        return None
+
+    root = drive_c(prefix).resolve()
+    folder = Path(executable_path).resolve().parent
+
+    # A játék mappájától felfelé, a Program Files mappa szintjéig (azt már nem vizsgáljuk).
+    while folder != root and folder.is_relative_to(root):
+        if folder.name.lower() in ("program files", "program files (x86)"):
+            break
+
+        try:
+            for child in sorted(folder.iterdir()):
+                if (
+                    child.is_file()
+                    and child.suffix.lower() == ".exe"
+                    and _UNINSTALLER_NAME.search(child.name)
+                    and not _is_ignored_dir(prefix, child)
+                ):
+                    return child
+        except OSError:
+            pass
+
+        folder = folder.parent
+
+    return None
+
+
 def snapshot_exe_files(prefix: Path) -> set[Path]:
     """A prefix összes .exe fájlja (a telepítés előtt és után is meg kell hívni)."""
 

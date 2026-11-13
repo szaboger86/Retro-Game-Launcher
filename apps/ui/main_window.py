@@ -61,6 +61,7 @@ from apps.ui.main_window_parts.game_helpers import (
 from apps.ui.main_window_parts.window_actions import (
     open_settings,
     show_about,
+    show_help,
     show_log,
 )
 
@@ -333,6 +334,14 @@ class MainWindow(QMainWindow):
         """
 
         show_about(self)
+
+    # Súgó (szerkeszthető játékinfók):
+    def _show_help(self):
+        """
+        A szerkeszthető súgó ablak megjelenítése.
+        """
+
+        show_help(self)
 
     # Napló:
     def _show_log(self):

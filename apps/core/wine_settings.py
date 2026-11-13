@@ -267,6 +267,14 @@ def apply_wine_settings(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(str(content), encoding="utf-8")
 
+    if new_prefix:
+        from apps.core.game_files import restore_into_prefix
+
+        restored = restore_into_prefix(game)
+
+        if restored and output:
+            output(f"[{restored} mentett beállítófájl visszamásolva (pl. game.cfg)]")
+
     if output:
         output("[várakozás a Wine-folyamatokra (wineserver -w)]")
 

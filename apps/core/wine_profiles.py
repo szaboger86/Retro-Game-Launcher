@@ -23,6 +23,9 @@ Támogatott kulcsok (mind elhagyható):
   files            {"drive_c-hez viszonyított útvonal": "tartalom"}
   wine_runner      a Wine mappája (név a ~/Games/runners alatt, vagy abszolút útvonal);
                    nélküle a rendszer Wine-ja fut
+  keep_paths       a prefix felhasználói mappájához (drive_c/users/<név>) viszonyított fájlok /
+                   mappák, amik a "Játéklista mentése" exportba kerülnek és új prefixbe
+                   visszamásolódnak (pl. game.cfg: felbontás)
   executable       a játék indítófájlja a prefix drive_c mappájához viszonyítva
                    (felülírja a parancsikonból talált jelöltet)
   disable_sync     True: WINEESYNC=0 és WINEFSYNC=0
@@ -112,6 +115,11 @@ PROFILES: dict[str, dict] = {
             # A DXVK nélkül a játék a Wine OpenGL-es wined3d-jén futna.
             "winetricks": ["vcrun2005", "vcrun2013", "dxvk"],
             "files": {"dxvk.conf": "d3d9.maxAvailableMemory = 8192\n"},
+            # A felbontás (game.cfg) és a játékosprofilok; a mentések (SaveGames) nagyok, kimaradnak.
+            "keep_paths": [
+                "Documents/My Games/Crysis/game.cfg",
+                "Documents/My Games/Crysis/Profiles",
+            ],
         },
     },
 }

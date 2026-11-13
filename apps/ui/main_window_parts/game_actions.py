@@ -27,6 +27,7 @@ import subprocess
 from pathlib import Path
 
 
+from PySide6.QtCore import QProcess, QProcessEnvironment
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -51,6 +52,7 @@ from apps.ui.add_game_wizard import AddGameWizard
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
 from apps.core.logger import get_logger
+from apps.core.wine_game_finder import find_uninstaller
 
 
 from apps.core.iso_mount import link_cdrom_drive, mount_iso, mount_point_for, unmount_iso
@@ -115,6 +117,73 @@ def run_wine_installer_and_find_game(window, game_data, installer_path):
 
     game_data["installer_path"] = installer_path
     game_data["executable_path"] = chosen
+
+    _offer_crack_after_install(window, game_data, installer_path)
+
+    # A mentett, módosított fájlok (pl. a játék mappájában a .cfg) visszakerülnek.
+    try:
+        from apps.core.game_files import restore_game_folder_files
+
+        restored = restore_game_folder_files(game_data)
+
+        if restored:
+            logger.info("%d mentett játékfájl visszamásolva a telepítés után.", restored)
+    except OSError as error:
+        logger.warning("A mentett játékfájlok visszamásolása nem sikerült: %s", error)
+
+
+def _offer_crack_after_install(window, game_data, installer_path):
+    """
+    Ha a telepítő ISO-ban van crack/javítás mappa (a játék fájljaival egyező szerkezetű),
+    megkérdezi, hogy bemásolja-e a játékba. Csak kérdez, magától nem nyúl a játékhoz.
+    """
+
+    from apps.core import crack_installer
+
+    if not str(installer_path).lower().endswith((".iso", ".img")):
+        return
+
+    drive = wine_prefix_path(game_data) / "drive_c"
+    target = crack_installer.default_target(game_data, drive)
+
+    if target is None:
+        return
+
+    slug = str(game_data.get("name", "game")).strip().lower().replace(" ", "-") or "game"
+
+    try:
+        with crack_installer.open_source(installer_path, "", slug) as base:
+            found = crack_installer.detect_subfolder(base, target)
+
+            if found is None:
+                return
+
+            items = crack_installer.plan_copy(base / found, target)
+            changed = [item for item in items if not item.identical and item.exists]
+
+            if not changed:
+                return
+
+            names = "\n".join(f"  {item.relative.as_posix()}" for item in changed[:8])
+            answer = QMessageBox.question(
+                window,
+                "Crack / javítófájlok",
+                f"A lemezképen találtam egy \"{found}\" mappát, amiben a játék fájljainak "
+                f"módosított változatai vannak:\n\n{names}\n\n"
+                "Bemásoljam őket a játékba? Az eredeti fájlok megmaradnak (.orig), "
+                "és a Tulajdonságok ablakban visszaállíthatók.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+
+            crack_installer.apply_copy(items, target)
+            game_data["crack"] = {"source": str(installer_path), "subfolder": found, "target": ""}
+    except (crack_installer.CrackError, OSError) as error:
+        logger.warning("A crack bemásolása nem sikerült: %s", error)
+        QMessageBox.warning(window, "Crack / javítófájlok", f"A másolás nem sikerült:\n\n{error}")
 
 
 def open_add_game_dialog(window):
@@ -483,6 +552,108 @@ def remove_wine_data(window, game):
             )
 
 
+_DETACHED_PROCESSES: list = []
+
+
+def _own_uninstaller(game) -> Path | None:
+    """A Wine-os játék saját eltávolítója a prefixben (nincs: None; más típusnál sincs)."""
+
+    if str(game.get("type", "")).lower() != "wine":
+        return None
+
+    prefix = wine_prefix_path(game)
+
+    if not prefix.is_dir():
+        return None
+
+    return find_uninstaller(prefix, game.get("executable_path") or None)
+
+
+def _ask_uninstall_mode(window, name, uninstaller) -> str | None:
+    """"uninstaller", "list" vagy None (mégse)."""
+
+    box = QMessageBox(window)
+    box.setIcon(QMessageBox.Question)
+    box.setWindowTitle("Játék eltávolítása")
+    box.setText(f"Eltávolítod ezt a játékot?\n\n{name}")
+    box.setInformativeText(
+        f"A játéknak van saját eltávolító programja ({uninstaller.name}). "
+        "Elindítsam? Ha lefutott, a launcher listájából is törlöm.\n\n"
+        "A \"Csak a listából\" a játék fájljait nem törli."
+    )
+    run_button = box.addButton("Eredeti eltávolító indítása", QMessageBox.AcceptRole)
+    list_button = box.addButton("Csak a listából", QMessageBox.DestructiveRole)
+    box.addButton("Mégse", QMessageBox.RejectRole)
+    box.setDefaultButton(run_button)
+    box.exec()
+
+    if box.clickedButton() is run_button:
+        return "uninstaller"
+
+    if box.clickedButton() is list_button:
+        return "list"
+
+    return None
+
+
+def _run_own_uninstaller(window, game, uninstaller) -> bool:
+    """
+    Lefuttatja a játék eredeti eltávolítóját a játék prefixében és megvárja
+    (az Inno Setup eltávolító egy ideiglenes másolattal fut tovább, ezért a
+    prefix összes Wine-folyamatát megvárjuk). Igaz, ha mehet tovább a listából
+    való törlés.
+    """
+
+    from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout
+
+    dialog = QDialog(window)
+    dialog.setWindowTitle("Eredeti eltávolító fut")
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(QLabel(
+        "Az eredeti eltávolító program fut a Wine-ablakban.\n"
+        "Fejezd be ott az eltávolítást, ez az ablak utána magától bezárul."
+    ))
+    skip_button = QPushButton("Nem várom meg")
+    layout.addWidget(skip_button)
+    skip_button.clicked.connect(dialog.reject)
+
+    environment = QProcessEnvironment()
+
+    for key, value in wine_env_for_game(game).items():
+        environment.insert(key, value)
+
+    process = QProcess(dialog)
+    process.setProcessEnvironment(environment)
+    process.setWorkingDirectory(str(uninstaller.parent))
+    process.finished.connect(lambda *_: dialog.accept())
+    process.errorOccurred.connect(lambda *_: dialog.accept())
+    process.start("sh", ["-c", 'wine "$1"; wineserver -w', "sh", str(uninstaller)])
+
+    result = dialog.exec()
+
+    if process.state() != QProcess.NotRunning:
+        # A Wine-folyamat tovább fut; a QProcess nem semmisülhet meg (leállítaná).
+        process.setParent(None)
+        _DETACHED_PROCESSES.append(process)
+        process.finished.connect(lambda *_: _DETACHED_PROCESSES.remove(process))
+
+    executable = game.get("executable_path")
+
+    if result == QDialog.Accepted and executable and Path(executable).exists():
+        answer = QMessageBox.question(
+            window,
+            "Az eltávolítás nem fejeződött be",
+            "A játék fájljai még megvannak (az eltávolítást megszakítottad?).\n\n"
+            "Mégis törlöd a játékot a launcher listájából?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+
+        return answer == QMessageBox.Yes
+
+    return True
+
+
 def delete_selected_game(window):
     """
     Eltávolítja a kijelölt játékot a launcher listából,
@@ -511,17 +682,31 @@ def delete_selected_game(window):
     desktop_path = game.get("desktop_path", "")
     desktop_icon_path = game.get("desktop_icon_path", "")
 
-    answer = QMessageBox.question(
-        window,
-        "Játék eltávolítása",
-        f"Biztosan eltávolítod ezt a játékot?\n\n{name}\n\n"
-        "A launcher listából és a menübejegyzések közül is törlődni fog.",
-        QMessageBox.Yes | QMessageBox.No,
-        QMessageBox.No,
-    )
+    uninstaller = _own_uninstaller(game)
 
-    if answer != QMessageBox.Yes:
-        return
+    if uninstaller is not None:
+        choice = _ask_uninstall_mode(window, name, uninstaller)
+
+        if choice is None:
+            return
+
+        if choice == "uninstaller":
+            if not _run_own_uninstaller(window, game, uninstaller):
+                return
+    else:
+        answer = QMessageBox.question(
+            window,
+            "Játék eltávolítása",
+            f"Biztosan eltávolítod ezt a játékot?\n\n{name}\n\n"
+            "Nem találtam a játéknak saját Uninstall programját, így csak a "
+            "Retro-Game-Launcher-ből fogom eltávolítani.\n"
+            "A launcher listából és a menübejegyzések közül is törlődni fog.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+
+        if answer != QMessageBox.Yes:
+            return
 
     row = current_row(window)
 
@@ -684,6 +869,77 @@ def _ensure_wine_prefix(window, game) -> bool:
     return True
 
 
+def _offer_reinstall(window, game) -> bool:
+    """
+    Wine-os játék, aminek az indítófájlja hiányzik (pl. rendszer-újratelepítés és a
+    játéklista betöltése után, a prefix nélkül): megkérdezi, hogy telepítse-e. Ismert
+    telepítőnél (installer_path) azt használja, különben a felhasználó tallózza be
+    (ISO vagy .exe), ahogy a játék felvételekor. A prefixet a profil szerint hozza
+    létre. Igaz, ha foglalkozott a játékkal (akkor sem jön hibaüzenet, ha nemet mondtak).
+    """
+
+    if window is None:
+        return False
+
+    name = game.get("name", "játék")
+    installer = str(game.get("installer_path", "") or "").strip()
+    known = bool(installer) and Path(installer).expanduser().is_file()
+
+    if known:
+        detail = f"Telepítő: {installer}"
+    else:
+        detail = "A telepítőt (ISO vagy .exe) a következő lépésben kell megadnod."
+
+    answer = QMessageBox.question(
+        window,
+        "Nincs telepítve a játék",
+        f"Nincs telepítve a játék: {name}.\n\nTelepítsem?\n\n{detail}\n\n"
+        "A Wine-prefixet a profil szerint hozom létre, a mentett beállítások "
+        "(pl. felbontás) a telepítés után visszakerülnek.",
+        QMessageBox.Yes | QMessageBox.No,
+        QMessageBox.Yes,
+    )
+
+    if answer != QMessageBox.Yes:
+        return True
+
+    if not known:
+        start_dir = Path(installer).expanduser().parent if installer else Path.home()
+
+        if not start_dir.is_dir():
+            start_dir = Path.home()
+
+        chosen, _selected_filter = QFileDialog.getOpenFileName(
+            window,
+            "A játék telepítőjének kiválasztása",
+            str(start_dir),
+            "Telepítők (*.iso *.img *.exe);;Minden fájl (*)",
+        )
+
+        if not chosen:
+            return True
+
+        installer = chosen
+
+        if chosen.lower().endswith(".iso"):
+            # Lemezellenőrzéshez a játék később újra felcsatolhatja.
+            game["iso_path"] = chosen
+
+    run_wine_installer_and_find_game(window, game, installer)
+
+    save_games(window.games)
+    window._reload_games()
+
+    if game.get("executable_path") and Path(game["executable_path"]).exists():
+        QMessageBox.information(
+            window,
+            "Telepítés kész",
+            "A telepítés lefutott. Indíthatod a játékot.",
+        )
+
+    return True
+
+
 def launch_game(window, game, use_desktop_entry=True):
     """
     Elindítja a megadott játékot.
@@ -786,6 +1042,9 @@ def launch_game(window, game, use_desktop_entry=True):
             return
 
 
+    if game_type == "wine" and _offer_reinstall(window, game):
+        return
+
     QMessageBox.warning(
         window,
         "Ismeretlen indítási típus",
@@ -825,7 +1084,9 @@ def export_games(window):
     QMessageBox.information(
         window,
         "Játéklista elmentve",
-        f"A játéklista mentése sikerült:\n\n{file_path}",
+        f"A játéklista mentése sikerült:\n\n{file_path}\n\n"
+        "A Wine-os játékok beállítófájljai (pl. Crysis: game.cfg, játékosprofilok) "
+        "is bekerültek; a játékmentések nem.",
     )
 
 
@@ -874,6 +1135,7 @@ def import_games(window):
         "Játéklista betöltve",
         "A játéklista betöltése sikerült.\n\n"
         "A Wine-prefixek (telepített játékok) nem részei a listának: a Wine-os "
-        "játékok prefixe az első indításkor a profil szerint újra létrejön. "
+        "játékok prefixe az első indításkor a profil szerint újra létrejön, a mentett "
+        "beállítófájlok (pl. game.cfg) ekkor visszakerülnek. "
         "Telepítős játékot ilyenkor újra kell telepíteni.",
     )

@@ -119,7 +119,20 @@ def export_games_to_file(target_path: str | Path) -> None:
     Exportálja a jelenlegi játéklistát egy kiválasztott JSON fájlba.
     """
 
-    games = load_games()
+    from apps.core.game_files import collect_files
+
+    games = []
+
+    for game in load_games():
+        game = dict(game)
+
+        # A profil szerinti beállítófájlok (pl. Crysis game.cfg) beágyazva kerülnek az exportba.
+        files = collect_files(game)
+
+        if files:
+            game["saved_files"] = files
+
+        games.append(game)
 
     target_file = Path(target_path)
     target_file.parent.mkdir(parents=True, exist_ok=True)
@@ -141,6 +154,12 @@ def import_games_from_file(source_path: str | Path) -> None:
 
     if not isinstance(data, list):
         raise ValueError("A kiválasztott fájl nem érvényes játéklista.")
+
+    from apps.core.game_files import store_imported
+
+    for game in data:
+        if isinstance(game, dict):
+            store_imported(game, game.pop("saved_files", None))
 
     save_games(data)
 

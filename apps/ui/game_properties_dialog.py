@@ -3,8 +3,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QUrl, Qt, Signal
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -25,8 +25,10 @@ from PySide6.QtWidgets import (
 )
 
 
+from apps.core import crack_installer
 from apps.core.wine_game_finder import find_game_candidates
 from apps.core.wine_settings import wine_env_for_game, wine_prefix_path
+from apps.ui.crack_dialog import CrackCopyDialog
 from apps.ui.game_exe_picker import choose_game_exe
 from apps.ui.icon_browser_dialog import IconBrowserDialog
 from apps.ui.wine_settings_editor import WineSettingsEditor
@@ -121,9 +123,34 @@ class GamePropertiesDialog(QDialog):
         self.browse_executable_button = QPushButton("Tallózás...")
         self.browse_executable_button.clicked.connect(self._choose_executable)
 
+        self.open_folder_button = QPushButton("Mappa tallózása")
+        self.open_folder_button.setToolTip("Megnyitja a játék mappáját a fájlkezelőben")
+        self.open_folder_button.clicked.connect(self._open_game_folder)
+
         self.rescan_executable_button = QPushButton("Játék .exe újrakeresése")
         self.rescan_executable_button.clicked.connect(self._rescan_executable)
         self.rescan_executable_button.setVisible(self._is_wine)
+
+        crack = dict(game.get("crack") or {})
+
+        self.crack_source_edit = QLineEdit(str(crack.get("source", "") or ""))
+        self.crack_source_edit.setPlaceholderText("Üresen: a játék telepítő ISO-ja; vagy ISO / mappa tallózással")
+        self.crack_subfolder_edit = QLineEdit(str(crack.get("subfolder", "") or ""))
+        self.crack_subfolder_edit.setPlaceholderText("Üresen: a program megkeresi (pl. PROPHET)")
+        self.crack_target_edit = QLineEdit(str(crack.get("target", "") or ""))
+        self.crack_target_edit.setPlaceholderText("Alapból a játék mappája (pl. ...Crytek/Crysis)")
+
+        self.crack_iso_button = QPushButton("ISO...")
+        self.crack_iso_button.clicked.connect(self._choose_crack_iso)
+        self.crack_folder_button = QPushButton("Mappa...")
+        self.crack_folder_button.clicked.connect(self._choose_crack_folder)
+        self.crack_target_button = QPushButton("Mappa...")
+        self.crack_target_button.clicked.connect(self._choose_crack_target)
+
+        self.crack_copy_button = QPushButton("Fájlok másolása...")
+        self.crack_copy_button.clicked.connect(self._copy_crack)
+        self.crack_restore_button = QPushButton("Eredeti fájlok visszaállítása...")
+        self.crack_restore_button.clicked.connect(self._restore_crack)
 
         self.icon_preview = IconPreview()
         self.icon_preview.clicked.connect(self._choose_icon)
@@ -203,6 +230,7 @@ class GamePropertiesDialog(QDialog):
         executable_layout.addWidget(self.browse_executable_button)
         info_form.addRow("Elérési út:", executable_layout)
         info_form.addRow("", self.rescan_executable_button)
+        info_form.addRow("", self.open_folder_button)
 
         icon_box = QGroupBox("Ikon")
         icon_layout = QVBoxLayout(icon_box)
@@ -215,9 +243,31 @@ class GamePropertiesDialog(QDialog):
         shortcuts_layout.addWidget(self.create_desktop_shortcut_checkbox)
         shortcuts_layout.addWidget(self.create_menu_shortcut_checkbox)
 
+        crack_box = QGroupBox("Crack / javítófájlok")
+        crack_form = QFormLayout(crack_box)
+
+        source_layout = QHBoxLayout()
+        source_layout.addWidget(self.crack_source_edit, stretch=1)
+        source_layout.addWidget(self.crack_iso_button)
+        source_layout.addWidget(self.crack_folder_button)
+        crack_form.addRow("Forrás:", source_layout)
+        crack_form.addRow("Mappa a forrásban:", self.crack_subfolder_edit)
+
+        target_layout = QHBoxLayout()
+        target_layout.addWidget(self.crack_target_edit, stretch=1)
+        target_layout.addWidget(self.crack_target_button)
+        crack_form.addRow("Cél (játékmappa):", target_layout)
+
+        crack_buttons = QHBoxLayout()
+        crack_buttons.addWidget(self.crack_copy_button)
+        crack_buttons.addWidget(self.crack_restore_button)
+        crack_buttons.addStretch(1)
+        crack_form.addRow("", crack_buttons)
+
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.addWidget(info_box)
+        layout.addWidget(crack_box)
         layout.addWidget(icon_box)
         layout.addWidget(shortcuts_box)
         layout.addStretch(1)
@@ -249,6 +299,17 @@ class GamePropertiesDialog(QDialog):
         updated_game["executable_path"] = self.executable_edit.text().strip()
         updated_game["icon_path"] = self._icon_path or ""
 
+        crack = {
+            "source": self.crack_source_edit.text().strip(),
+            "subfolder": self.crack_subfolder_edit.text().strip(),
+            "target": self.crack_target_edit.text().strip(),
+        }
+
+        if any(crack.values()):
+            updated_game["crack"] = crack
+        else:
+            updated_game.pop("crack", None)
+
         if self.wine_editor is not None:
             updated_game["wine_settings"] = self.wine_editor.settings()
 
@@ -273,6 +334,177 @@ class GamePropertiesDialog(QDialog):
                 return True
 
         return False
+
+    # --- crack / javítófájlok ------------------------------------------------
+
+    def _choose_crack_iso(self) -> None:
+        start = self.crack_source_edit.text().strip() or str(Path.home())
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Lemezkép kiválasztása", start, "Lemezképek (*.iso *.img *.bin);;Minden fájl (*)"
+        )
+
+        if path:
+            self.crack_source_edit.setText(path)
+
+    def _choose_crack_folder(self) -> None:
+        start = self.crack_source_edit.text().strip() or str(Path.home())
+        path = QFileDialog.getExistingDirectory(self, "Mappa kiválasztása", start)
+
+        if path:
+            self.crack_source_edit.setText(path)
+
+    def _choose_crack_target(self) -> None:
+        start = self._crack_target() or Path.home()
+        path = QFileDialog.getExistingDirectory(self, "A játék mappája", str(start))
+
+        if path:
+            self.crack_target_edit.setText(path)
+
+    def _crack_source(self) -> str:
+        """A megadott forrás; üresen a játék telepítő ISO-ja."""
+
+        text = self.crack_source_edit.text().strip()
+
+        if text:
+            return text
+
+        for key in ("iso_path", "installer_path"):
+            value = str(self._original_game.get(key, "") or "").strip()
+
+            if value.lower().endswith((".iso", ".img")) and Path(value).expanduser().is_file():
+                return value
+
+        return ""
+
+    def _crack_target(self) -> Path | None:
+        text = self.crack_target_edit.text().strip()
+
+        if text:
+            return Path(text).expanduser()
+
+        drive = wine_prefix_path(self._original_game) / "drive_c" if self._is_wine else None
+        game = dict(self._original_game, executable_path=self.executable_edit.text().strip())
+        return crack_installer.default_target(game, drive)
+
+    def _copy_crack(self) -> None:
+        source = self._crack_source()
+        target = self._crack_target()
+
+        if not source:
+            QMessageBox.information(
+                self, "Crack", "Add meg a forrást (ISO vagy mappa), a játékhoz nincs telepítő ISO."
+            )
+            return
+
+        if target is None or not target.is_dir():
+            QMessageBox.information(
+                self, "Crack", "A cél (játékmappa) nem található. Add meg a Cél mezőben."
+            )
+            return
+
+        slug = str(self._original_game.get("name", "game")).strip().lower().replace(" ", "-") or "game"
+
+        try:
+            subfolder = self.crack_subfolder_edit.text()
+
+            with crack_installer.open_source(source, subfolder, slug) as root:
+                if not subfolder.strip():
+                    root = crack_installer.auto_root(root, target)
+
+                items = crack_installer.plan_copy(root, target)
+
+                if not items:
+                    QMessageBox.information(self, "Crack", "A forrásban nincs másolandó fájl.")
+                    return
+
+                notes = crack_installer.read_notes(items)
+
+                if CrackCopyDialog(items, notes, target, self).exec() != QDialog.Accepted:
+                    return
+
+                replaced, added = crack_installer.apply_copy(items, target)
+        except (crack_installer.CrackError, OSError) as error:
+            QMessageBox.warning(self, "Crack", f"A másolás nem sikerült:\n\n{error}")
+            return
+
+        QMessageBox.information(
+            self,
+            "Crack",
+            f"Kész: {replaced} fájl felülírva (az eredeti .orig néven megmaradt), {added} új fájl.",
+        )
+
+    def _restore_crack(self) -> None:
+        target = self._crack_target()
+
+        if target is None or not crack_installer.has_backup(target):
+            QMessageBox.information(
+                self, "Crack", "Ebben a mappában nincs visszaállítható másolat."
+            )
+            return
+
+        answer = QMessageBox.question(
+            self,
+            "Eredeti fájlok visszaállítása",
+            f"Visszaállítod az eredeti fájlokat, és törlöd a bemásolt újakat?\n\n{target}",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            restored, removed = crack_installer.restore_originals(target)
+        except OSError as error:
+            QMessageBox.warning(self, "Crack", f"A visszaállítás nem sikerült:\n\n{error}")
+            return
+
+        QMessageBox.information(
+            self, "Crack", f"Visszaállítva: {restored} fájl, eltávolítva: {removed} bemásolt fájl."
+        )
+
+    def _game_folder(self) -> Path | None:
+        """
+        A játék mappája. Wine-os játéknál a Program Files alatti kiadói/játék mappa
+        (pl. .../Program Files (x86)/Crytek), egyébként az indítófájl mappája.
+        """
+
+        text = self.executable_edit.text().strip()
+
+        if not text:
+            return None
+
+        executable = Path(text).expanduser()
+
+        if self._is_wine:
+            drive = wine_prefix_path(self._original_game) / "drive_c"
+
+            try:
+                parts = executable.relative_to(drive).parts
+            except ValueError:
+                parts = ()
+
+            if len(parts) >= 3 and parts[0].lower() in ("program files", "program files (x86)"):
+                folder = drive / parts[0] / parts[1]
+
+                if folder.is_dir():
+                    return folder
+
+        return executable.parent if executable.parent.is_dir() else None
+
+    def _open_game_folder(self) -> None:
+        folder = self._game_folder()
+
+        if folder is None:
+            QMessageBox.information(
+                self,
+                "Mappa tallózása",
+                "A játék mappája nem található (nincs megadva indítófájl, vagy nem létezik a mappa).",
+            )
+            return
+
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))):
+            QMessageBox.warning(self, "Mappa tallózása", f"A mappa nem nyitható meg:\n\n{folder}")
 
     def _open_winecfg(self) -> None:
         """A játék Wine-prefixének saját beállítóablaka (winecfg)."""

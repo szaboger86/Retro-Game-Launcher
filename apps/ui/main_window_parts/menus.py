@@ -64,6 +64,13 @@ def setup_menus(window):
 
     help_menu = menubar.addMenu("Súgó")
 
+    help_topics_action = QAction("Játékinfók és tippek", window)
+    help_topics_action.setShortcut("F1")
+    help_topics_action.triggered.connect(window._show_help)
+    help_menu.addAction(help_topics_action)
+
+    help_menu.addSeparator()
+
     log_action = QAction("Napló megnyitása", window)
     log_action.triggered.connect(window._show_log)
     help_menu.addAction(log_action)
