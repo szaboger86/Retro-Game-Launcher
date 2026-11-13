@@ -69,6 +69,7 @@ from apps.core.wine_game_finder import find_game_candidates, snapshot_exe_files
 from apps.ui.game_exe_picker import choose_game_exe
 from apps.ui.main_window_parts.game_helpers import format_size
 from apps.ui.main_window_parts.game_list import current_row
+from apps.ui.runner_dialog import ensure_wine_runner_gui
 from apps.ui.wine_install_dialog import WineInstallDialog
 
 logger = get_logger(__name__)
@@ -83,6 +84,9 @@ def run_wine_installer_and_find_game(window, game_data, installer_path):
     Ha nem sikerül játékot választani, a telepítő marad a listában, és a
     Tulajdonságok ablakban később újra lehet keresni.
     """
+
+    if not ensure_wine_runner_gui(window, game_data):
+        return
 
     prefix = wine_prefix_path(game_data)
 
@@ -229,6 +233,9 @@ def open_add_game_dialog(window):
     is_installer = bool(game_data.pop("is_installer", False))
 
     if game_data.get("type") == "wine":
+        if not ensure_wine_runner_gui(window, game_data):
+            return
+
         installer_path = game_data["executable_path"] if is_installer else None
 
         # Mindkét esetben háttérszálon fut, hogy a felület ne fagyjon le.
@@ -976,6 +983,9 @@ def launch_game(window, game, use_desktop_entry=True):
 
     # A prefixet az ISO felcsatolása előtt kell létrehozni: a lemez beállítása már
     # a prefixbe ír, és egy alapértelmezett, profil nélküli prefixet hozna létre.
+    if game_type == "wine" and not ensure_wine_runner_gui(window, game):
+        return
+
     if game_type == "wine" and not _ensure_wine_prefix(window, game):
         return
 
