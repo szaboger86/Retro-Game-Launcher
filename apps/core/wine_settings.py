@@ -50,6 +50,15 @@ def wine_prefix_path(game: dict) -> Path:
     return WINE_PREFIXES_DIR / slug
 
 
+def _has_nvidia_gpu() -> bool:
+    """Igaz, ha van betöltött NVIDIA-driver, ami valódi GPU-t lát."""
+
+    try:
+        return any(Path("/proc/driver/nvidia/gpus").iterdir())
+    except OSError:
+        return False
+
+
 def wine_extra_env(game: dict) -> dict:
     """A profilban megadott extra környezeti változók (sync, PRIME, egyéni)."""
 
@@ -60,10 +69,18 @@ def wine_extra_env(game: dict) -> dict:
         extra["WINEESYNC"] = "0"
         extra["WINEFSYNC"] = "0"
 
-    if settings.get("prime_offload"):
+    # NVIDIA GPU nélküli gépen a PRIME-változók elrontanák az indítást.
+    if settings.get("prime_offload") and _has_nvidia_gpu():
         extra["__NV_PRIME_RENDER_OFFLOAD"] = "1"
         extra["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
         extra["__VK_LAYER_NV_optimus"] = "NVIDIA_only"
+
+    # A DXVK csak akkor olvassa a dxvk.conf-ot, ha a játék munkakönyvtárában van,
+    # vagy ha a DXVK_CONFIG_FILE rá mutat (a profil a prefix gyökerébe írja).
+    dxvk_conf = wine_prefix_path(game) / "drive_c" / "dxvk.conf"
+
+    if dxvk_conf.is_file():
+        extra["DXVK_CONFIG_FILE"] = str(dxvk_conf)
 
     for key, value in (settings.get("env") or {}).items():
         extra[str(key)] = str(value)

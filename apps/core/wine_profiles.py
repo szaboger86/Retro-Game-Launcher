@@ -86,19 +86,20 @@ PROFILES: dict[str, dict] = {
         "label": "Crysis (64 bit, Esync/Fsync nélkül)",
         "match": ["crysis"],
         "settings": {
-            "windows_version": "winxp",
+            # A 2026-11-13-i ThinkPad- és LOQ-teszt szerint működő recept
+            # (docs/CRYSIS_WINE_TAPASZTALATOK.md, tools/crysis-wine-teszt.sh).
+            "windows_version": "winxp64",
             "resolution": "1920x1080",
             "fullscreen": True,
             "arch": "win64",
-            # A leírás szerint ez kritikus volt a játék indításához.
+            # A leírás szerint ez kritikus volt a játék indításához (a telepítőnél is).
             "disable_sync": True,
-            "prime_offload": True,
-            "env": {"SDL_VIDEODRIVER": "x11"},
-            "winetricks": [
-                "d3dx9", "d3dcompiler_43", "d3dcompiler_47", "dinput8",
-                "vcrun2010", "vcrun2012", "vcrun2013", "vcrun2015",
-                "xinput",
-            ],
+            # A LOQ-n az AMD iGPU és az NVIDIA is működik; az NVIDIA-t a játék
+            # beállításainál lehet bekapcsolni (csak NVIDIA GPU-s gépen hat).
+            "prime_offload": False,
+            "env": {"SDL_VIDEODRIVER": "x11", "WINE_LARGE_ADDRESS_AWARE": "1"},
+            # A DXVK nélkül a játék a Wine OpenGL-es wined3d-jén futna.
+            "winetricks": ["vcrun2005", "vcrun2013", "dxvk"],
             "files": {"dxvk.conf": "d3d9.maxAvailableMemory = 8192\n"},
         },
     },
