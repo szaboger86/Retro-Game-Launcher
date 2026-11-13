@@ -23,6 +23,7 @@ THEMES = ("dark", "light")
 DEFAULT_SETTINGS = {
     "view_mode": VIEW_GRID,
     "theme": "dark",
+    "first_run_done": False,  # az első indítási varázsló már lefutott-e
 }
 
 

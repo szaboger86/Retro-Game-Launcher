@@ -1,0 +1,428 @@
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QProcess, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSizePolicy,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+    QWizard,
+    QWizardPage,
+)
+
+from apps.core import dependencies, wine_runners
+from apps.core.app_settings import load_settings, save_settings
+from apps.core.logger import get_logger
+from apps.ui.runner_dialog import run_runner_preparation
+
+
+logger = get_logger(__name__)
+
+
+class FlowDiagram(QWidget):
+    """
+    Egyszerű ábra a program működéséről: a játékaid -> a launcher -> a futtatók
+    (DOSBox, Wine, natív). QPainterrel rajzolva, így nincs külön függősége, és
+    követi a világos / sötét témát.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setMinimumSize(560, 250)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def _box(self, painter: QPainter, rect: QRectF, title: str, subtitle: str, accent: bool = False) -> None:
+        palette = self.palette()
+        fill = palette.highlight().color() if accent else palette.alternateBase().color()
+        text = palette.highlightedText().color() if accent else palette.text().color()
+        border = palette.highlight().color() if accent else palette.mid().color()
+
+        painter.setPen(QPen(border, 1.5))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(rect, 10, 10)
+
+        painter.setPen(text)
+        bold = QFont(self.font())
+        bold.setBold(True)
+        painter.setFont(bold)
+        painter.drawText(
+            QRectF(rect.left(), rect.top() + 6, rect.width(), rect.height() * 0.5),
+            Qt.AlignHCenter | Qt.AlignVCenter,
+            title,
+        )
+
+        small = QFont(self.font())
+        small.setPointSizeF(max(7.0, small.pointSizeF() - 1.5))
+        painter.setFont(small)
+        painter.drawText(
+            QRectF(rect.left() + 6, rect.top() + rect.height() * 0.45, rect.width() - 12, rect.height() * 0.5),
+            Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
+            subtitle,
+        )
+
+    def _arrow(self, painter: QPainter, start: QPointF, end: QPointF) -> None:
+        color = self.palette().mid().color()
+        painter.setPen(QPen(color, 2))
+        painter.drawLine(start, end)
+
+        # nyílhegy a vonal végén (vízszintes irányhoz igazítva)
+        direction = 1 if end.x() >= start.x() else -1
+        head = QPolygonF([
+            end,
+            QPointF(end.x() - 9 * direction, end.y() - 5),
+            QPointF(end.x() - 9 * direction, end.y() + 5),
+        ])
+        painter.setBrush(color)
+        painter.drawPolygon(head)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        width, height = self.width(), self.height()
+        margin = 8
+        box_width = (width - 2 * margin) * 0.26
+        gap = (width - 2 * margin - 3 * box_width) / 2
+
+        left = margin
+        middle = left + box_width + gap
+        right = middle + box_width + gap
+
+        # bal: a játékok
+        games = QRectF(left, height * 0.28, box_width, height * 0.44)
+        self._box(painter, games, "Játékaid", "ISO lemezképek, telepítők, .exe fájlok, DOS-os mappák")
+
+        # közép: a launcher
+        launcher = QRectF(middle, height * 0.22, box_width, height * 0.56)
+        self._box(
+            painter, launcher, "Retro Game Launcher",
+            "Egy lista, játékonkénti beállítások (profilok), telepítés, mentések", accent=True,
+        )
+
+        # jobb: három futtató
+        runner_height = (height - 2 * margin - 2 * 10) / 3
+        runners = (
+            ("DOSBox", "DOS-os játékok"),
+            ("Wine", "Windows-os játékok, saját prefixszel és profillal"),
+            ("Natív", "Linuxos programok közvetlenül"),
+        )
+
+        for index, (title, subtitle) in enumerate(runners):
+            top = margin + index * (runner_height + 10)
+            rect = QRectF(right, top, box_width, runner_height)
+            self._box(painter, rect, title, subtitle)
+            self._arrow(
+                painter,
+                QPointF(middle + box_width, height * 0.5),
+                QPointF(right - 2, top + runner_height / 2),
+            )
+
+        self._arrow(painter, QPointF(left + box_width, height * 0.5), QPointF(middle - 2, height * 0.5))
+
+
+class WelcomePage(QWizardPage):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTitle("Üdv a Retro Game Launcherben")
+        self.setSubTitle("Régi és retro játékok egy helyen, Linuxon.")
+
+        text = QLabel(
+            "A program célja, hogy a régi DOS-os és Windows-os játékaidat egyetlen, egyszerű "
+            "felületről indíthasd, és ne kelljen minden játéknál kézzel babrálni a DOSBox-szal "
+            "vagy a Wine-nal.\n\n"
+            "• Játékot felvehetsz önálló fájlként, telepítős játékként (ISO / telepítő) vagy "
+            "játék CD-ként.\n"
+            "• Minden Windows-os játék saját, elkülönített Wine-prefixet és profilt kap "
+            "(Windows-verzió, DXVK, komponensek).\n"
+            "• A program ellenőrzi a szükséges futtatókat, és ha kell, előkészíti őket."
+        )
+        text.setWordWrap(True)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(text)
+        layout.addSpacing(8)
+        layout.addWidget(FlowDiagram())
+        layout.addStretch(1)
+
+
+class DependenciesPage(QWizardPage):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTitle("Szükséges programok")
+        self.setSubTitle("Ezeket használja a launcher a játékok futtatásához.")
+
+        self.install_command_override: list[str] | None = None  # teszteléshez
+
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Program", "Állapot", "Szerep", "Mire való"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setSelectionMode(QTableWidget.NoSelection)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+
+        self.status_label = QLabel()
+        self.status_label.setWordWrap(True)
+        self.status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+
+        self.install_button = QPushButton("Hiányzók telepítése...")
+        self.install_button.clicked.connect(self._install_missing)
+        self.copy_button = QPushButton("Parancs másolása")
+        self.copy_button.clicked.connect(self._copy_command)
+        self.recheck_button = QPushButton("Újraellenőrzés")
+        self.recheck_button.clicked.connect(self.refresh)
+
+        self.output = QPlainTextEdit()
+        self.output.setReadOnly(True)
+        self.output.setMaximumHeight(110)
+        self.output.setVisible(False)
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.install_button)
+        buttons.addWidget(self.copy_button)
+        buttons.addWidget(self.recheck_button)
+        buttons.addStretch(1)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.table)
+        layout.addWidget(self.status_label)
+        layout.addLayout(buttons)
+        layout.addWidget(self.output)
+
+        self._process: QProcess | None = None
+        self.refresh()
+
+    def initializePage(self) -> None:
+        self.refresh()
+
+    def refresh(self) -> None:
+        results = dependencies.check()
+        self.table.setRowCount(len(results))
+
+        for row, (dependency, path) in enumerate(results):
+            status = "✔ megvan" if path else "✖ hiányzik"
+            cells = (
+                dependency.label,
+                status,
+                dependencies.KIND_LABELS[dependency.kind],
+                dependency.purpose,
+            )
+
+            for column, text in enumerate(cells):
+                item = QTableWidgetItem(text)
+
+                if column == 1:
+                    item.setForeground(QColor("#2e9e50") if path else QColor("#d9534f"))
+
+                self.table.setItem(row, column, item)
+
+        self.table.resizeRowsToContents()
+        self.table.setMinimumHeight(min(260, 30 * (len(results) + 1) + 10))
+
+        packages = dependencies.missing_packages()
+        self.install_button.setEnabled(bool(packages) and dependencies.can_install_with_apt())
+        self.copy_button.setEnabled(bool(packages))
+
+        if not packages:
+            self.status_label.setText("Minden szükséges és ajánlott program megvan.")
+        elif dependencies.can_install_with_apt():
+            self.status_label.setText(
+                "Hiányzik: " + ", ".join(packages) + "\nA telepítés rendszergazdai jelszót kér."
+            )
+        else:
+            self.status_label.setText(
+                "Hiányzik: " + ", ".join(packages) + "\nTelepítsd a rendszer csomagkezelőjével, pl.:\n"
+                + dependencies.manual_command(packages)
+            )
+
+    def _missing(self) -> list[str]:
+        return dependencies.missing_packages()
+
+    def _copy_command(self) -> None:
+        packages = self._missing()
+
+        if packages:
+            QApplication.clipboard().setText(dependencies.manual_command(packages))
+            self.status_label.setText(
+                "A parancs a vágólapon van:\n" + dependencies.manual_command(packages)
+            )
+
+    def _install_missing(self) -> None:
+        packages = self._missing()
+
+        if not packages or self._process is not None:
+            return
+
+        command = self.install_command_override or dependencies.install_command(packages)
+
+        answer = QMessageBox.question(
+            self,
+            "Programok telepítése",
+            "A következő parancsot futtatom rendszergazdai joggal:\n\n"
+            + " ".join(command)
+            + "\n\nFolytatod?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+
+        if answer != QMessageBox.Yes:
+            return
+
+        self.output.setVisible(True)
+        self.output.clear()
+        self.install_button.setEnabled(False)
+
+        self._process = QProcess(self)
+        self._process.setProcessChannelMode(QProcess.MergedChannels)
+        self._process.readyReadStandardOutput.connect(
+            lambda: self.output.appendPlainText(
+                bytes(self._process.readAllStandardOutput()).decode("utf-8", errors="replace").rstrip()
+            )
+        )
+        self._process.finished.connect(self._install_finished)
+        self._process.errorOccurred.connect(
+            lambda _error: self.output.appendPlainText(f"[hiba: {self._process.errorString()}]")
+        )
+        self._process.start(command[0], command[1:])
+
+    def _install_finished(self, code: int, _status) -> None:
+        self.output.appendPlainText(
+            "[a telepítés lefutott]" if code == 0 else f"[a telepítés hibával állt le, kód: {code}]"
+        )
+        self._process = None
+        self.refresh()
+
+
+class RunnersPage(QWizardPage):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTitle("Wine-verziók")
+        self.setSubTitle("Egyes játékprofilok saját Wine-verziót kérnek.")
+
+        intro = QLabel(
+            "Például a Crysis a Wine 10.8-staging verzióval fut megbízhatóan. A program ezeket "
+            "a ~/Games/runners mappába teszi (a programcsomagból kicsomagolja, vagy letölti, "
+            "és ellenőrzi a SHA256-ot).\n\n"
+            "Nem kötelező most elvégezni: játéktelepítéskor a program magától előkészíti, "
+            "amit a játék profilja kér."
+        )
+        intro.setWordWrap(True)
+
+        self.rows: dict[str, tuple[QLabel, QPushButton]] = {}
+        layout = QVBoxLayout(self)
+        layout.addWidget(intro)
+        layout.addSpacing(8)
+
+        for name in wine_runners.RUNNERS:
+            row = QHBoxLayout()
+            label = QLabel()
+            label.setWordWrap(True)
+            button = QPushButton("Előkészítés most")
+            button.clicked.connect(lambda _checked=False, n=name: self._prepare(n))
+            row.addWidget(label, 1)
+            row.addWidget(button)
+            layout.addLayout(row)
+            self.rows[name] = (label, button)
+
+        layout.addStretch(1)
+        self.refresh()
+
+    def initializePage(self) -> None:
+        self.refresh()
+
+    def refresh(self) -> None:
+        for name, (label, button) in self.rows.items():
+            info = wine_runners.RUNNERS[name]
+            size_mb = round(info.size / 1_000_000)
+
+            if wine_runners.is_installed(name):
+                text, enabled = f"{name}: ✔ megvan", False
+            elif wine_runners.bundled_archive(name) is not None:
+                text, enabled = f"{name}: a programcsomagban megvan, kicsomagolható (kb. {size_mb} MB)", True
+            else:
+                text, enabled = f"{name}: letölthető (kb. {size_mb} MB)", True
+
+            label.setText(text)
+            button.setEnabled(enabled)
+
+    def _prepare(self, name: str) -> None:
+        cancelled, error = run_runner_preparation(self.window(), name)
+
+        if error:
+            QMessageBox.warning(self, "Wine-verzió", f"Az előkészítés nem sikerült:\n\n{error}")
+
+        self.refresh()
+
+
+class DonePage(QWizardPage):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTitle("Kész")
+        self.setSubTitle("A program használatra kész.")
+
+        text = QLabel(
+            "Első lépésként vegyél fel egy játékot az <b>Új játék</b> gombbal.<br><br>"
+            "• Telepítős játéknál tallózd be az ISO-t vagy a telepítőt: a program létrehozza a "
+            "prefixet, elindítja a telepítést, és megkeresi a játékot.<br>"
+            "• Egy játék beállításai a jobb gombos <b>Tulajdonságok</b> ablakban vannak "
+            "(Wine-profil, mappa, crack / javítófájlok).<br>"
+            "• Tippek, csalások, DOSBox-billentyűk: <b>Súgó → Játékinfók és tippek</b> (F1).<br>"
+            "• Ezt a varázslót a <b>Súgó</b> menüből bármikor újra megnyithatod."
+        )
+        text.setWordWrap(True)
+        text.setTextFormat(Qt.RichText)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(text)
+        layout.addStretch(1)
+
+
+class FirstRunWizard(QWizard):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+
+        self.setWindowTitle("Retro Game Launcher - első lépések")
+        self.setWizardStyle(QWizard.ModernStyle)
+        self.setOption(QWizard.NoBackButtonOnStartPage, True)
+        self.setMinimumSize(760, 560)
+
+        self.addPage(WelcomePage())
+        self.dependencies_page = DependenciesPage()
+        self.addPage(self.dependencies_page)
+        self.addPage(RunnersPage())
+        self.addPage(DonePage())
+
+        self.setButtonText(QWizard.NextButton, "Tovább >")
+        self.setButtonText(QWizard.BackButton, "< Vissza")
+        self.setButtonText(QWizard.FinishButton, "Befejezés")
+        self.setButtonText(QWizard.CancelButton, "Mégse")
+
+
+def mark_first_run_done() -> None:
+    settings = load_settings()
+    settings["first_run_done"] = True
+    save_settings(settings)
+
+
+def run_first_run_wizard(parent: QWidget | None = None) -> None:
+    """Megmutatja a varázslót; befejezésekor és megszakításakor sem jelenik meg újra magától."""
+
+    wizard = FirstRunWizard(parent)
+    wizard.exec()
+    mark_first_run_done()
+
+
+def maybe_show_first_run(parent: QWidget | None = None) -> None:
+    if not load_settings().get("first_run_done"):
+        run_first_run_wizard(parent)

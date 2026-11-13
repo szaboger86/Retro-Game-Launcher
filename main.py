@@ -114,6 +114,14 @@ def main():
     # Téma (sötét / világos) a beállítások szerint.
     apply_theme(load_settings()["theme"])
 
+    # Első indításkor a varázsló jön elsőként, a főablak csak a befejezése (vagy a
+    # Mégse) után. Amíg nincs főablak, a varázsló bezárása nem léptetheti ki az alkalmazást.
+    from apps.ui.first_run_wizard import maybe_show_first_run
+
+    app.setQuitOnLastWindowClosed(False)
+    maybe_show_first_run(None)
+    app.setQuitOnLastWindowClosed(True)
+
     # Főablak létrehozása.
     window = MainWindow()
 

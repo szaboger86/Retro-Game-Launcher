@@ -62,6 +62,15 @@ def show_about(window):
     )
 
 
+# Első indítási varázsló:
+def show_first_run(window):
+    """Az első lépések varázsló megnyitása (a Súgó menüből bármikor)."""
+
+    from apps.ui.first_run_wizard import run_first_run_wizard
+
+    run_first_run_wizard(window)
+
+
 # Súgó ablak (szerkeszthető játékinfók):
 def show_help(window):
     """

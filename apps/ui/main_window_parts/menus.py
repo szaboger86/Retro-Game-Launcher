@@ -69,6 +69,10 @@ def setup_menus(window):
     help_topics_action.triggered.connect(window._show_help)
     help_menu.addAction(help_topics_action)
 
+    first_run_action = QAction("Első lépések (varázsló)...", window)
+    first_run_action.triggered.connect(window._show_first_run)
+    help_menu.addAction(first_run_action)
+
     help_menu.addSeparator()
 
     log_action = QAction("Napló megnyitása", window)

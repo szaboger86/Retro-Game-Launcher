@@ -48,6 +48,19 @@ cp -r apps "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/"
 cp main.py "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/"
 cp requirements.txt "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/"
 
+# Mellékelt Wine-verziók (packaging/runners/*.tar.xz, nem része a git repónak, nagy fájlok).
+# A program ezekből csomagolja ki a ~/Games/runners mappába, így a weboldaltól függetlenül,
+# offline is működik; ha nincs mellékelve, a program letölti (SHA256-ellenőrzéssel).
+if compgen -G "packaging/runners/*.tar.xz" > /dev/null; then
+  mkdir -p "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/runners"
+  cp packaging/runners/*.tar.xz "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/runners/"
+  chmod 644 "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/runners/"*.tar.xz
+  echo "==> Mellékelt Wine-verziók:"
+  ls -1 "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/runners/"
+else
+  echo "==> Nincs mellékelt Wine-verzió (packaging/runners/ üres), a program letölti, ha kell."
+fi
+
 # Debian control fájl bemásolása és verzió beállítása.
 cp packaging/debian/control.template "${BUILD_DIR}/DEBIAN/control"
 sed -i "s/^Version: .*/Version: ${VERSION}/" "${BUILD_DIR}/DEBIAN/control"

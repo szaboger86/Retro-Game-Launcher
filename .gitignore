@@ -44,3 +44,4 @@ dev-data/
 
 # Exportált játéklisták (Fájl > Játéklista mentése); a többi .json (pl. .vscode) marad
 *-games.json
+packaging/runners/
