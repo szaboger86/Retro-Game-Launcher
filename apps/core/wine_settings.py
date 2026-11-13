@@ -28,6 +28,10 @@ DEFAULT_RESOLUTION = "1024x768"     # ablakos felbontás (szélesség x magassá
 
 WINE_PREFIXES_DIR = APP_DATA_DIR / "wineprefixes"
 
+# Játékonként választható Wine-verziók (pl. Kron4ek buildek) mappája; a
+# tools/crysis-wine-teszt.sh szkript is ide tölti le a Wine-t.
+WINE_RUNNERS_DIR = Path.home() / "Games" / "runners"
+
 
 def default_wine_settings() -> dict:
     return {
@@ -50,6 +54,41 @@ def wine_prefix_path(game: dict) -> Path:
     return WINE_PREFIXES_DIR / slug
 
 
+def wine_runner_bin(settings: dict) -> Path | None:
+    """
+    A profil "wine_runner" kulcsa által megadott Wine bin mappája, ha létezik.
+
+    Érték: mappanév a WINE_RUNNERS_DIR alatt (pl. "wine-10.8-staging-amd64") vagy
+    abszolút útvonal. Ha a Wine nincs meg, None (a rendszer Wine-ja marad).
+    """
+
+    name = settings.get("wine_runner")
+
+    if not name:
+        return None
+
+    runner = Path(str(name)).expanduser()
+
+    if not runner.is_absolute():
+        runner = WINE_RUNNERS_DIR / runner
+
+    for sub in ("bin", "files/bin"):  # a Proton-buildeknél a files/bin alatt van
+        if (runner / sub / "wine").is_file():
+            return runner / sub
+
+    logger.warning("A profilban megadott Wine nem található, a rendszer Wine-ja marad: %s", runner)
+    return None
+
+
+def _has_nvidia_gpu() -> bool:
+    """Igaz, ha van betöltött NVIDIA-driver, ami valódi GPU-t lát."""
+
+    try:
+        return any(Path("/proc/driver/nvidia/gpus").iterdir())
+    except OSError:
+        return False
+
+
 def wine_extra_env(game: dict) -> dict:
     """A profilban megadott extra környezeti változók (sync, PRIME, egyéni)."""
 
@@ -60,10 +99,24 @@ def wine_extra_env(game: dict) -> dict:
         extra["WINEESYNC"] = "0"
         extra["WINEFSYNC"] = "0"
 
-    if settings.get("prime_offload"):
+    # NVIDIA GPU nélküli gépen a PRIME-változók elrontanák az indítást.
+    if settings.get("prime_offload") and _has_nvidia_gpu():
         extra["__NV_PRIME_RENDER_OFFLOAD"] = "1"
         extra["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
         extra["__VK_LAYER_NV_optimus"] = "NVIDIA_only"
+
+    # Saját Wine: a wine, wineserver, winecfg stb. a PATH elejéről indul (a winetricks is).
+    runner_bin = wine_runner_bin(settings)
+
+    if runner_bin is not None:
+        extra["PATH"] = f"{runner_bin}{os.pathsep}{os.environ.get('PATH', '')}"
+
+    # A DXVK csak akkor olvassa a dxvk.conf-ot, ha a játék munkakönyvtárában van,
+    # vagy ha a DXVK_CONFIG_FILE rá mutat (a profil a prefix gyökerébe írja).
+    dxvk_conf = wine_prefix_path(game) / "drive_c" / "dxvk.conf"
+
+    if dxvk_conf.is_file():
+        extra["DXVK_CONFIG_FILE"] = str(dxvk_conf)
 
     for key, value in (settings.get("env") or {}).items():
         extra[str(key)] = str(value)
@@ -229,14 +282,28 @@ def apply_wine_settings(
             logger.warning("A winetricks nincs telepítve, a komponensek kimaradtak: %s", verbs)
             raise RuntimeError("A winetricks nincs telepítve, ezért a profil komponensei kimaradtak.")
 
-        say("Komponensek telepítése (winetricks): " + ", ".join(verbs[:4])
-            + (" ..." if len(verbs) > 4 else "") + "\nEz percekig is eltarthat.")
-        code = _run(["winetricks", "-q", *verbs], env, 3600, should_cancel, output)
+        # Komponensenként külön futtatjuk: egyetlen hibás komponens (pl. a vcrun2012
+        # 64 bites telepítője Wine 10 alatt) ne állítsa meg az utána következőket.
+        failed: list[str] = []
 
-        if code not in (0, None):
+        for number, verb in enumerate(verbs, start=1):
+            if cancelled():
+                break
+
+            say(f"Komponens telepítése ({number}/{len(verbs)}): {verb}\nEz percekig is eltarthat.")
+            code = _run(["winetricks", "-q", verb], env, 1800, should_cancel, output)
+
+            if code not in (0, None):
+                failed.append(verb)
+
+                if output:
+                    output(f"[a(z) {verb} komponens hibával állt le (kód: {code}), a többi folytatódik]")
+
+        if failed:
             raise RuntimeError(
-                f"A winetricks hibával állt le (kód: {code}). A prefix használható, "
-                "de egyes komponensek hiányozhatnak."
+                "Egyes winetricks-komponensek nem települtek: " + ", ".join(failed) + ". "
+                "A többi települt, a prefix használható. Kézzel pótolható: "
+                "winetricks -q <komponens> (a játék WINEPREFIX-ével)."
             )
 
 

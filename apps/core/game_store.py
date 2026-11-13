@@ -39,8 +39,14 @@ def _resolve_data_dir() -> Path:
 # A felhasználó saját app-adat könyvtára.
 APP_DATA_DIR = _resolve_data_dir()
 
-# Igaz, ha ez nem a telepített, hanem a fejlesztői példány.
+# Igaz, ha ez nem a telepített, hanem a fejlesztői példány (nem a telepített adatokat használja).
 IS_DEV_INSTANCE = APP_DATA_DIR != INSTALLED_DATA_DIR
+
+# Igaz, ha a program a forráskódból fut (nem a rendszerbe telepítve).
+IS_SOURCE_RUN = not _running_installed()
+
+# Igaz, ha a telepített program adatait használja (forráskódból is lehet: --data installed).
+USES_INSTALLED_DATA = APP_DATA_DIR == INSTALLED_DATA_DIR
 
 # Ebben lesznek a felvett játékok.
 GAMES_FILE = APP_DATA_DIR / "games.json"

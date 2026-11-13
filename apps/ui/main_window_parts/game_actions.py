@@ -98,7 +98,9 @@ def run_wine_installer_and_find_game(window, game_data, installer_path):
     if dialog.was_cancelled:
         return
 
-    candidates = find_game_candidates(prefix, dialog.files_before, installer_path)
+    candidates = find_game_candidates(
+        prefix, dialog.files_before, installer_path, game_data.get("wine_settings")
+    )
     chosen = choose_game_exe(window, prefix, candidates)
 
     if not chosen:
@@ -749,18 +751,27 @@ def launch_game(window, game, use_desktop_entry=True):
 
             _mount_game_iso_if_needed(game)
             command = build_wine_command(game, executable_path)
+
+            # A játék kimenete (Wine-hibák, DXVK, gamescope) mindig naplófájlba kerül, így
+            # összeomlásnál utólag is látszik az ok: <adatmappa>/wine-game.log (indításonként
+            # felülíródik). Ez a gamescope sok ártalmatlan figyelmeztetését is elviszi.
+            env = wine_env_for_game(game)
+            env.setdefault("WINEDEBUG", "err+all,fixme-all")
             output = None
 
-            if Path(command[0]).name == "gamescope":
-                # A gamescope sok ártalmatlan figyelmeztetést ír ("same buffer committed twice"),
-                # ez ne árassza el a terminált; hiba esetén a naplófájlban megtalálható.
+            try:
                 APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
-                output = open(APP_DATA_DIR / "gamescope.log", "w", encoding="utf-8")
+                output = open(APP_DATA_DIR / "wine-game.log", "w", encoding="utf-8")
+                output.write(f"# {game.get('name', '')} - indítás: {' '.join(command)}\n")
+                output.flush()
+            except OSError as error:
+                logger.warning("A játék naplófájlja nem hozható létre: %s", error)
+                output = None
 
             try:
                 subprocess.Popen(
                     command,
-                    env=wine_env_for_game(game),
+                    env=env,
                     cwd=working_dir,
                     stdout=output,
                     stderr=subprocess.STDOUT if output else None,

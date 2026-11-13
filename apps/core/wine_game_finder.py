@@ -7,6 +7,7 @@ jelölteket a játék Wine-prefixében. Nincs benne UI, ezért a varázsló és 
 Tulajdonságok ablak is használhatja.
 
 Keresési sorrend:
+  0. A játék Wine-profiljában megadott "executable" (ha létezik), kérdés nélkül.
   1. A prefixen belüli .lnk parancsikonok (Start menü, Asztal) kiolvasása.
   2. Tartalék: a telepítés előtti és utáni .exe fájllista különbsége,
      feketelistával szűrve.
@@ -318,17 +319,45 @@ def candidates_from_diff(
     return results
 
 
+def candidate_from_profile(prefix: Path, settings: dict | None) -> GameCandidate | None:
+    """
+    A profil "executable" kulcsa (a prefix drive_c mappájához viszonyított útvonal)
+    által megadott indítófájl, ha létezik. Pl. a Crysis-nál a rendszer Wine-jával a
+    Bin64/Crysis64.exe működik, a parancsikon viszont a CrysisLauncher.exe-re mutat.
+    """
+
+    relative = (settings or {}).get("executable")
+
+    if not relative:
+        return None
+
+    root = drive_c(Path(prefix)).resolve()
+    exe_path = (root / str(relative)).resolve()
+
+    if not exe_path.is_relative_to(root) or not exe_path.is_file():
+        return None
+
+    return GameCandidate(path=exe_path, name=exe_path.stem, source="profile")
+
+
 def find_game_candidates(
     prefix: Path,
     files_before: set[Path] | None = None,
     installer_path: str | Path | None = None,
+    settings: dict | None = None,
 ) -> list[GameCandidate]:
     """
     Megkeresi a telepített játék lehetséges indítófájljait.
 
-    Először a parancsikonokból dolgozik; ha azok nem adnak eredményt és van
+    Ha a profil megad indítófájlt és az létezik, csak az a jelölt. Különben
+    a parancsikonokból dolgozik; ha azok nem adnak eredményt és van
     "előtte" fájllista, akkor a fájllista-különbséget használja.
     """
+
+    preferred = candidate_from_profile(prefix, settings)
+
+    if preferred is not None:
+        return [preferred]
 
     candidates = candidates_from_shortcuts(prefix)
 

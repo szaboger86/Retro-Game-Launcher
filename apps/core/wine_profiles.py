@@ -21,6 +21,10 @@ Támogatott kulcsok (mind elhagyható):
   registry         [{"key": "HKCU\\...", "name": "...", "value": "...", "type": "REG_SZ"}]
   env              extra környezeti változók
   files            {"drive_c-hez viszonyított útvonal": "tartalom"}
+  wine_runner      a Wine mappája (név a ~/Games/runners alatt, vagy abszolút útvonal);
+                   nélküle a rendszer Wine-ja fut
+  executable       a játék indítófájlja a prefix drive_c mappájához viszonyítva
+                   (felülírja a parancsikonból talált jelöltet)
   disable_sync     True: WINEESYNC=0 és WINEFSYNC=0
   prime_offload    True: az NVIDIA dGPU használata hibrid grafikán (PRIME)
   gamescope        True: a játék képét gamescope-pal skálázza teljes képernyőre
@@ -86,19 +90,27 @@ PROFILES: dict[str, dict] = {
         "label": "Crysis (64 bit, Esync/Fsync nélkül)",
         "match": ["crysis"],
         "settings": {
-            "windows_version": "winxp",
+            # A 2026-11-13-i ThinkPad- és LOQ-teszt szerint működő recept
+            # (docs/CRYSIS_WINE_TAPASZTALATOK.md, tools/crysis-wine-teszt.sh).
+            "windows_version": "winxp64",
             "resolution": "1920x1080",
             "fullscreen": True,
             "arch": "win64",
-            # A leírás szerint ez kritikus volt a játék indításához.
+            # A rendszer Wine-ja (Debian 10.0) mellett a játék az "Initializing AI System"
+            # lépésnél rendszeresen kilép (143-as kód), a 10.8-staging-gel működik.
+            # A tools/crysis-wine-teszt.sh tölti le a ~/Games/runners alá.
+            "wine_runner": "wine-10.8-staging-amd64",
+            # A parancsikon a CrysisLauncher.exe-re mutat, ami felvillan és kilép; a 10.8-cal
+            # a Bin64/Crysis.exe indító működik (a Crysis64.exe-t is elindítja).
+            "executable": "Program Files (x86)/Crytek/Crysis/Bin64/Crysis.exe",
+            # A leírás szerint ez kritikus volt a játék indításához (a telepítőnél is).
             "disable_sync": True,
-            "prime_offload": True,
-            "env": {"SDL_VIDEODRIVER": "x11"},
-            "winetricks": [
-                "d3dx9", "d3dcompiler_43", "d3dcompiler_47", "dinput8",
-                "vcrun2010", "vcrun2012", "vcrun2013", "vcrun2015",
-                "xinput",
-            ],
+            # A LOQ-n az AMD iGPU és az NVIDIA is működik; az NVIDIA-t a játék
+            # beállításainál lehet bekapcsolni (csak NVIDIA GPU-s gépen hat).
+            "prime_offload": False,
+            "env": {"SDL_VIDEODRIVER": "x11", "WINE_LARGE_ADDRESS_AWARE": "1"},
+            # A DXVK nélkül a játék a Wine OpenGL-es wined3d-jén futna.
+            "winetricks": ["vcrun2005", "vcrun2013", "dxvk"],
             "files": {"dxvk.conf": "d3d9.maxAvailableMemory = 8192\n"},
         },
     },

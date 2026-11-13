@@ -11,7 +11,15 @@ import unicodedata
 import sys
 from pathlib import Path
 
-from apps.core.game_store import IS_DEV_INSTANCE
+import shutil
+
+from apps.core.game_store import (
+    APP_DATA_DIR,
+    DATA_DIR_ENV,
+    IS_DEV_INSTANCE,
+    IS_SOURCE_RUN,
+    USES_INSTALLED_DATA,
+)
 
 
 APPLICATIONS_DIR = Path.home() / ".local" / "share" / "applications"
@@ -53,10 +61,21 @@ def _quote_desktop_arg(value: str) -> str:
 def launcher_exec_prefix() -> str:
     """A launcher indítóparancsa: fejlesztői futtatásnál venv-python + main.py, telepítve a csomag parancsa."""
 
+    # A telepített program adataihoz tartozó parancsikon a telepített programot hívja,
+    # akkor is, ha a forráskódból szerkesztjük (különben a forráskódra mutatna).
+    if IS_SOURCE_RUN and USES_INSTALLED_DATA and shutil.which("retro-game-launcher"):
+        return "retro-game-launcher"
+
     main_py = Path(__file__).resolve().parents[2] / "main.py"
 
     if main_py.is_file():
-        return f"{_quote_desktop_arg(sys.executable)} {_quote_desktop_arg(str(main_py))}"
+        command = f"{_quote_desktop_arg(sys.executable)} {_quote_desktop_arg(str(main_py))}"
+
+        # Egyedi adatmappa (környezeti változó) esetén a parancsikon is azt használja.
+        if os.environ.get(DATA_DIR_ENV) and not USES_INSTALLED_DATA:
+            command = f"env {DATA_DIR_ENV}={_quote_desktop_arg(str(APP_DATA_DIR))} {command}"
+
+        return command
 
     return "retro-game-launcher"
 

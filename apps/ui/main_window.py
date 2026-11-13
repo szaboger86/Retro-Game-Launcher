@@ -24,7 +24,7 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow
 
-from apps.core.game_store import IS_DEV_INSTANCE, load_games
+from apps.core.game_store import IS_DEV_INSTANCE, IS_SOURCE_RUN, USES_INSTALLED_DATA, load_games
 from apps.version_info import APP_ID
 
 # Main_Window_parts:
@@ -91,7 +91,14 @@ class MainWindow(QMainWindow):
         # VSCode-ból futtatva ágfügetlenül ott van
         # Telepített appba viszont nincs
 
-        self.setWindowTitle("Retro Game Launcher (fejlesztői példány)" if IS_DEV_INSTANCE else "Retro Game Launcher")
+        if IS_SOURCE_RUN and USES_INSTALLED_DATA:
+            title = "Retro Game Launcher (forráskód, telepített adatokkal)"
+        elif IS_DEV_INSTANCE:
+            title = "Retro Game Launcher (fejlesztői példány)"
+        else:
+            title = "Retro Game Launcher"
+
+        self.setWindowTitle(title)
         self.resize(1100, 720)
 
         setup_menus(self)
