@@ -44,3 +44,6 @@ dev-data/
 
 # Exportált játéklisták (Fájl > Játéklista mentése); a többi .json (pl. .vscode) marad
 *-games.json
+
+# Mellékelt Wine-verziók a .deb-hez (nagy fájlok, a build-szkript csomagolja be)
+packaging/runners/
