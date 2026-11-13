@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import copy
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QPlainTextEdit,
     QVBoxLayout,
@@ -94,9 +96,9 @@ class WineSettingsEditor(QWidget):
 
         self.keep_edit = QPlainTextEdit()
         self.keep_edit.setPlaceholderText(
-            "Soronként egy fájl vagy mappa. Alapból a prefix felhasználói mappájához képest\n"
-            "(pl. Documents/My Games/Crysis/game.cfg); a C:/ előtag a drive_c-hez képest\n"
-            "(pl. C:/Program Files (x86)/Crytek/Crysis/Game/Config/diff_easy.cfg)."
+            "Soronként egy fájl vagy mappa. A Program Files-szal kezdődő útvonal a C: meghajtóhoz\n"
+            "képest értendő (pl. Program Files (x86)/Crytek/Crysis/Game/Config/diff_easy.cfg),\n"
+            "minden más a felhasználói mappához képest (pl. Documents/My Games/Crysis/game.cfg)."
         )
         self.keep_edit.setFixedHeight(64)
 
@@ -124,9 +126,25 @@ class WineSettingsEditor(QWidget):
         advanced_layout.addWidget(self.registry_edit)
         advanced_layout.addWidget(QLabel("Környezeti változók:"))
         advanced_layout.addWidget(self.env_edit)
-        advanced_layout.addWidget(
+        keep_header = QHBoxLayout()
+        keep_header.addWidget(
             QLabel("Megőrzendő fájlok (a Játéklista mentésébe kerülnek, újratelepítés után visszakerülnek):")
         )
+
+        keep_info = QLabel("ⓘ")
+        keep_info.setCursor(Qt.CursorShape.WhatsThisCursor)
+        keep_info.setToolTip(
+            "A C:\\ meghajtó (a Wine-prefix drive_c mappája) alapértelmezett, ezt nem kell megadni.\n"
+            "A Program Files-szal kezdődő útvonal automatikusan a C: meghajtóhoz tartozik:\n"
+            "  Program Files (x86)/Crytek/Crysis/Game/Config/diff_easy.cfg\n"
+            "Minden más útvonal a felhasználói mappához képest értendő:\n"
+            "  Documents/My Games/Crysis/game.cfg\n"
+            "A mappanevekben a kis- és nagybetű számít."
+        )
+        keep_header.addWidget(keep_info)
+        keep_header.addStretch(1)
+
+        advanced_layout.addLayout(keep_header)
         advanced_layout.addWidget(self.keep_edit)
 
         layout = QVBoxLayout(self)

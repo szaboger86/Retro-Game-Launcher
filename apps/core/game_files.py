@@ -45,7 +45,25 @@ def keep_paths_for(game: dict) -> list[str]:
     if paths is None and settings.get("profile"):
         paths = settings_for_profile(settings["profile"]).get("keep_paths")
 
-    return [str(path).strip("/") for path in paths or [] if str(path).strip("/")]
+    return [_normalize(path) for path in paths or [] if str(path).strip("/\\ ")]
+
+
+# A drive_c közvetlen almappái, amiket előtag nélkül is a drive_c-hez viszonyítunk.
+_DRIVE_FOLDERS = ("program files", "program files (x86)", "programdata", "windows")
+
+
+def _normalize(path: str) -> str:
+    """Egységes alak: a "C:/" előtag a drive_c-hez, minden más a felhasználói mappához viszonyít."""
+
+    text = str(path).strip().replace("\\", "/").strip("/")
+
+    if text.upper().startswith(DRIVE_PREFIX):
+        return DRIVE_PREFIX + text[len(DRIVE_PREFIX):].lstrip("/")
+
+    if text.split("/", 1)[0].lower() in _DRIVE_FOLDERS:
+        return DRIVE_PREFIX + text
+
+    return text
 
 
 def _user_dir(prefix: Path) -> Path | None:
