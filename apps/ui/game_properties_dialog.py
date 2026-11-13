@@ -319,7 +319,9 @@ class GamePropertiesDialog(QDialog):
             )
             return
 
-        candidates = find_game_candidates(prefix)
+        candidates = find_game_candidates(
+            prefix, settings=self._original_game.get("wine_settings")
+        )
         chosen = choose_game_exe(self, prefix, candidates)
 
         if chosen:

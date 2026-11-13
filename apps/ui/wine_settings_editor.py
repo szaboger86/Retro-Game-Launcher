@@ -21,6 +21,7 @@ WINDOWS_VERSIONS = [
     ("win81", "Windows 8.1"),
     ("win7", "Windows 7"),
     ("vista", "Windows Vista"),
+    ("winxp64", "Windows XP 64 bites"),
     ("winxp", "Windows XP"),
     ("win2k", "Windows 2000"),
     ("winme", "Windows ME"),

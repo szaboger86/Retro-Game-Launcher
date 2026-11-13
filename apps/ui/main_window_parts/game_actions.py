@@ -98,7 +98,9 @@ def run_wine_installer_and_find_game(window, game_data, installer_path):
     if dialog.was_cancelled:
         return
 
-    candidates = find_game_candidates(prefix, dialog.files_before, installer_path)
+    candidates = find_game_candidates(
+        prefix, dialog.files_before, installer_path, game_data.get("wine_settings")
+    )
     chosen = choose_game_exe(window, prefix, candidates)
 
     if not chosen:

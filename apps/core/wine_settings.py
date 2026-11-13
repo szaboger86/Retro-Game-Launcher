@@ -28,6 +28,10 @@ DEFAULT_RESOLUTION = "1024x768"     # ablakos felbontás (szélesség x magassá
 
 WINE_PREFIXES_DIR = APP_DATA_DIR / "wineprefixes"
 
+# Játékonként választható Wine-verziók (pl. Kron4ek buildek) mappája; a
+# tools/crysis-wine-teszt.sh szkript is ide tölti le a Wine-t.
+WINE_RUNNERS_DIR = Path.home() / "Games" / "runners"
+
 
 def default_wine_settings() -> dict:
     return {
@@ -48,6 +52,32 @@ def _slugify(name: str) -> str:
 def wine_prefix_path(game: dict) -> Path:
     slug = _slugify(game.get("name", "game"))
     return WINE_PREFIXES_DIR / slug
+
+
+def wine_runner_bin(settings: dict) -> Path | None:
+    """
+    A profil "wine_runner" kulcsa által megadott Wine bin mappája, ha létezik.
+
+    Érték: mappanév a WINE_RUNNERS_DIR alatt (pl. "wine-10.8-staging-amd64") vagy
+    abszolút útvonal. Ha a Wine nincs meg, None (a rendszer Wine-ja marad).
+    """
+
+    name = settings.get("wine_runner")
+
+    if not name:
+        return None
+
+    runner = Path(str(name)).expanduser()
+
+    if not runner.is_absolute():
+        runner = WINE_RUNNERS_DIR / runner
+
+    for sub in ("bin", "files/bin"):  # a Proton-buildeknél a files/bin alatt van
+        if (runner / sub / "wine").is_file():
+            return runner / sub
+
+    logger.warning("A profilban megadott Wine nem található, a rendszer Wine-ja marad: %s", runner)
+    return None
 
 
 def _has_nvidia_gpu() -> bool:
@@ -74,6 +104,12 @@ def wine_extra_env(game: dict) -> dict:
         extra["__NV_PRIME_RENDER_OFFLOAD"] = "1"
         extra["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
         extra["__VK_LAYER_NV_optimus"] = "NVIDIA_only"
+
+    # Saját Wine: a wine, wineserver, winecfg stb. a PATH elejéről indul (a winetricks is).
+    runner_bin = wine_runner_bin(settings)
+
+    if runner_bin is not None:
+        extra["PATH"] = f"{runner_bin}{os.pathsep}{os.environ.get('PATH', '')}"
 
     # A DXVK csak akkor olvassa a dxvk.conf-ot, ha a játék munkakönyvtárában van,
     # vagy ha a DXVK_CONFIG_FILE rá mutat (a profil a prefix gyökerébe írja).

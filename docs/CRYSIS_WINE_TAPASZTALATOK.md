@@ -129,6 +129,15 @@ A `Bin64/Crysis.exe` **32 bites indítóprogram** (PE32, i386), ami a valódi 64
 
 ---
 
+**LOQ-teszt a rendszer Wine-jával (Debian 10.0, 2026-11-13):** a `Bin64/Crysis64.exe` egyszer
+a főmenüig jutott, utána hétszer egymás után az `Initializing AI System` sornál állt meg
+(kilépési kód 143, rögzített AMD GPU-val is; a profilmappa, az ISO-meghajtó és a GPU-felderítés
+nem az ok). A `Bin64/Crysis.exe` 10.0-val némán kilép. A Wine 10.8-staging + `Bin64/Crysis.exe`
+ugyanezen a prefixen elindult. A launcher ezért játékonként választható Wine-t kapott
+(profil: `wine_runner`, a `~/Games/runners` alól), a Crysis-profil a 10.8-staging-et használja.
+
+---
+
 ## 6. Wayland-tapasztalatok
 
 - **Az egér elcsúszik, ha a játék nem natív felbontásban fut** (pl. 1024×768 egy 1920×1200-as
