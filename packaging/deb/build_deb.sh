@@ -130,15 +130,10 @@ sed -e "s|<id>${TEMPLATE_ID}</id>|<id>${APP_ID}</id>|" \
     "packaging/debian/${TEMPLATE_ID}.metainfo.xml" \
     > "${BUILD_DIR}/usr/share/metainfo/${APP_ID}.metainfo.xml"
 
-# APT szoftverforrás és GPG kulcs csak a stabil csomagban: a két csomag nem tartalmazhatja
-# ugyanazt a fájlt (különben nem telepíthetők egymás mellé).
-if [ "$CHANNEL" = "stable" ]; then
-  mkdir -p "${BUILD_DIR}/etc/apt/sources.list.d" "${BUILD_DIR}/usr/share/keyrings"
-  cp packaging/debian/retro-game-launcher.sources \
-    "${BUILD_DIR}/etc/apt/sources.list.d/retro-game-launcher.sources"
-  cp packaging/keys/retro-game-launcher-archive-keyring.gpg \
-    "${BUILD_DIR}/usr/share/keyrings/retro-game-launcher-archive-keyring.gpg"
-fi
+# MEGJEGYZÉS: a csomag tudatosan NEM tartalmaz APT szoftverforrást és kulcsot
+# (/etc/apt/sources.list.d, /usr/share/keyrings): a telepítés helyi .deb-ből történik.
+#   sudo apt install ./build/retro-game-launcher.deb
+#   sudo apt install ./build/retro-game-launcher-preview.deb
 
 # Mellékelt Wine-verziók (packaging/runners/*.tar.xz, nem része a git repónak, nagy fájlok).
 # A program ezekből csomagolja ki a ~/Games/runners mappába, így a weboldaltól függetlenül,

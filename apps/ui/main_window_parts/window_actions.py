@@ -24,6 +24,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 
+from apps.core.game_store import APP_DATA_DIR
 from apps.version_info import APP_DISPLAY_NAME, CHANNEL_LABEL, CURRENT_STATE
 from apps.ui.log_dialog import LogDialog
 
@@ -50,7 +51,8 @@ def show_about(window):
 
     about_text = (
         f"{APP_DISPLAY_NAME}\n\n"
-        f"Verzió: {CURRENT_STATE} ({CHANNEL_LABEL})\n\n"
+        f"Verzió: {CURRENT_STATE} ({CHANNEL_LABEL})\n"
+        f"Adatmappa: {APP_DATA_DIR}\n\n"
         "Egyszerű indítófelület DOSBox, Wine és natív Linux játékokhoz.\n\n"
         "Fejlesztés kezdete: 2026.05.25\n\n"
     )
