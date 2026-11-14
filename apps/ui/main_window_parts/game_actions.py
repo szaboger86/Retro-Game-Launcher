@@ -24,6 +24,8 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+from datetime import datetime
 from pathlib import Path
 
 
@@ -51,6 +53,8 @@ from apps.core.game_store import (
 from apps.ui.add_game_wizard import AddGameWizard
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
+from apps.core import log_filter as _log_filter_module
+from apps.core.game_logs import KIND_LAUNCH, delete_game_logs, dxvk_log_level, move_game_logs, new_log_path
 from apps.core.logger import get_logger
 from apps.core.wine_game_finder import find_uninstaller
 
@@ -74,6 +78,8 @@ from apps.ui.runner_dialog import ensure_wine_runner_gui
 from apps.ui.wine_install_dialog import WineInstallDialog
 
 logger = get_logger(__name__)
+
+LOG_FILTER_SCRIPT = Path(_log_filter_module.__file__).resolve()
 
 def run_wine_installer_and_find_game(window, game_data, installer_path):
     """
@@ -414,6 +420,7 @@ def properties_selected_game(window):
         return
 
     updated_game = dialog.data()
+    move_game_logs(game, updated_game)
 
     if dialog.should_create_menu_shortcut():
         desktop_path = _create_shortcut_safely(
@@ -758,6 +765,9 @@ def delete_selected_game(window):
 
     remove_wine_data(window, game)
 
+    # A játék naplói a játékkal együtt mennek.
+    delete_game_logs(game)
+
     subprocess.run(
         ["update-desktop-database", str(Path.home() / ".local/share/applications")],
         check=False,
@@ -975,6 +985,47 @@ def _offer_reinstall(window, game) -> bool:
     return True
 
 
+def _popen_with_game_log(game, command, cwd=None, env=None):
+    """
+    Elindítja a játékot; a kimenete a játék új indítási naplójába kerül, vagy ha a
+    naplózás ki van kapcsolva, sehova (nem a launcher konzoljára).
+    """
+
+    log_path = new_log_path(game, KIND_LAUNCH)
+    log_filter = None
+
+    if log_path is not None:
+        try:
+            log_path.write_text(
+                f"# {game.get('name', '')} - indítás, "
+                f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+                f"# Parancs: {' '.join(str(part) for part in command)}\n",
+                encoding="utf-8",
+            )
+
+            # A kimenet a szűrőn át kerül a naplóba (színkódok nélkül, az ismétlődő sorok
+            # összevonva). Saját munkamenetben fut, így a launcher bezárása után is naplóz.
+            log_filter = subprocess.Popen(
+                [sys.executable, "-I", str(LOG_FILTER_SCRIPT), str(log_path)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError as error:
+            logger.warning("A játék naplója nem indítható: %s", error)
+            log_filter = None
+
+    target = log_filter.stdin if log_filter is not None else subprocess.DEVNULL
+
+    try:
+        subprocess.Popen(command, env=env, cwd=cwd, stdout=target, stderr=subprocess.STDOUT)
+    finally:
+        # A szűrő bemenetét csak a játék tartja nyitva: ha kilép, a szűrő is befejezi.
+        if log_filter is not None:
+            log_filter.stdin.close()
+
+
 def launch_game(window, game, use_desktop_entry=True):
     """
     Elindítja a megadott játékot.
@@ -1021,7 +1072,14 @@ def launch_game(window, game, use_desktop_entry=True):
         # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni.
         _mount_game_iso_if_needed(game)
 
-    if use_desktop_entry and desktop_path and Path(desktop_path).exists():
+    # A Wine-os és DOSBox-os játékot a launcher mindig maga indítja (nem a menübejegyzésen
+    # át), hogy a kimenete a játék naplójába kerüljön, és a profil beállításai érvényesek legyenek.
+    if (
+        use_desktop_entry
+        and game_type not in ("wine", "dosbox")
+        and desktop_path
+        and Path(desktop_path).exists()
+    ):
         subprocess.Popen(["gtk-launch", Path(desktop_path).stem])
         return
 
@@ -1029,7 +1087,7 @@ def launch_game(window, game, use_desktop_entry=True):
         working_dir = str(Path(executable_path).parent)
 
         if game_type == "dosbox":
-            subprocess.Popen(["dosbox", executable_path], cwd=working_dir)
+            _popen_with_game_log(game, ["dosbox", executable_path, "-exit"], cwd=working_dir)
             return
 
         if game_type == "wine":
@@ -1046,33 +1104,14 @@ def launch_game(window, game, use_desktop_entry=True):
             _mount_game_iso_if_needed(game)
             command = build_wine_command(game, executable_path)
 
-            # A játék kimenete (Wine-hibák, DXVK, gamescope) mindig naplófájlba kerül, így
-            # összeomlásnál utólag is látszik az ok: <adatmappa>/wine-game.log (indításonként
-            # felülíródik). Ez a gamescope sok ártalmatlan figyelmeztetését is elviszi.
+            # A játék kimenete (Wine-hibák, DXVK, gamescope) a játék saját, időbélyeges
+            # indítási naplójába kerül (Tulajdonságok > Naplók), így összeomlásnál utólag is
+            # látszik az ok. Ha a játéknál ki van kapcsolva a naplózás, a kimenet eldobódik.
             env = wine_env_for_game(game)
             env.setdefault("WINEDEBUG", "err+all,fixme-all")
-            output = None
-
-            try:
-                APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
-                output = open(APP_DATA_DIR / "wine-game.log", "w", encoding="utf-8")
-                output.write(f"# {game.get('name', '')} - indítás: {' '.join(command)}\n")
-                output.flush()
-            except OSError as error:
-                logger.warning("A játék naplófájlja nem hozható létre: %s", error)
-                output = None
-
-            try:
-                subprocess.Popen(
-                    command,
-                    env=env,
-                    cwd=working_dir,
-                    stdout=output,
-                    stderr=subprocess.STDOUT if output else None,
-                )
-            finally:
-                if output:
-                    output.close()
+            # A profil saját DXVK_LOG_LEVEL-je (env) elsőbbséget élvez.
+            env.setdefault("DXVK_LOG_LEVEL", dxvk_log_level(game))
+            _popen_with_game_log(game, command, cwd=working_dir, env=env)
             return
 
         if game_type == "native":
