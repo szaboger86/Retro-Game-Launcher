@@ -21,6 +21,13 @@ from apps.core.logger import get_logger
 logger = get_logger(__name__)
 
 
+class WineSetupError(RuntimeError):
+    """
+    A Wine-prefix nem jött létre (nincs Wine, hiányzik a 32 bites része, a wineboot hibával
+    állt le). Ilyenkor nincs értelme folytatni: a telepítő vagy a játék sem indulna el.
+    """
+
+
 # --- Ide írhatod át az alapértelmezett beállításokat, ha mást szeretnél: ---
 
 DEFAULT_WINDOWS_VERSION = "win7"    # milyen Windows-verziót szimuláljon a Wine
@@ -54,18 +61,38 @@ def wine_prefix_path(game: dict) -> Path:
     return WINE_PREFIXES_DIR / slug
 
 
+def _any_installed_runner_bin() -> Path | None:
+    """Az első letöltött Wine bin mappája a WINE_RUNNERS_DIR alatt (név szerint rendezve)."""
+
+    try:
+        runners = sorted(path for path in WINE_RUNNERS_DIR.iterdir() if path.is_dir())
+    except OSError:
+        return None
+
+    for runner in runners:
+        for sub in ("bin", "files/bin"):
+            if (runner / sub / "wine").is_file():
+                logger.info("Nincs rendszer-Wine, a letöltött Wine-t használom: %s", runner)
+                return runner / sub
+
+    return None
+
+
 def wine_runner_bin(settings: dict) -> Path | None:
     """
     A profil "wine_runner" kulcsa által megadott Wine bin mappája, ha létezik.
 
     Érték: mappanév a WINE_RUNNERS_DIR alatt (pl. "wine-10.8-staging-amd64") vagy
     abszolút útvonal. Ha a Wine nincs meg, None (a rendszer Wine-ja marad).
+
+    Ha a profil nem ad meg Wine-t, és a rendszeren sincs, egy már letöltött
+    Wine-verziót használ (ha van ilyen), hogy a játék ne álljon le "nincs Wine" hibával.
     """
 
     name = settings.get("wine_runner")
 
     if not name:
-        return None
+        return None if shutil.which("wine") else _any_installed_runner_bin()
 
     runner = Path(str(name)).expanduser()
 
@@ -225,12 +252,19 @@ def apply_wine_settings(
     if new_prefix and arch in ("win32", "win64"):
         boot_env["WINEARCH"] = arch
 
+    _check_wine_available(env)
+
     say("A Wine-prefix létrehozása...")
 
     try:
-        _run(["wineboot", "--init"], dict(boot_env, WINEDEBUG="err+all"), 120, should_cancel, output)
+        code = _run(
+            ["wineboot", "--init"], dict(boot_env, WINEDEBUG="err+all"), 120, should_cancel, output
+        )
     except OSError as error:
         logger.warning("Nem sikerült előkészíteni a Wine-prefixet: %s", error)
+        raise WineSetupError(f"A Wine-prefix létrehozása nem sikerült: {error}") from error
+
+    if cancelled():
         return
 
     # A prefix registry-fájljai csak a wineserver kilépésekor íródnak ki.
@@ -241,6 +275,20 @@ def apply_wine_settings(
 
     if cancelled():
         return
+
+    if code is None:
+        raise WineSetupError(
+            "A Wine-prefix létrehozása időtúllépés miatt megszakadt (wineboot, 120 mp). "
+            "A részletek a wine-setup.log fájlban vannak."
+        )
+
+    if code != 0 or not (prefix / "system.reg").exists():
+        logger.warning("A wineboot hibával állt le (kód: %s), a prefix nem jött létre: %s", code, prefix)
+        raise WineSetupError(
+            f"A Wine-prefix nem jött létre (a wineboot kilépési kódja: {code}).\n\n"
+            "A részletek a wine-setup.log fájlban vannak "
+            "(Telepítés közben: Részletek megjelenítése)."
+        )
 
     say("Windows-verzió beállítása...")
     _set_windows_version(env, windows_version)
@@ -310,9 +358,34 @@ def apply_wine_settings(
         if failed:
             raise RuntimeError(
                 "Egyes winetricks-komponensek nem települtek: " + ", ".join(failed) + ". "
-                "A többi települt, a prefix használható. Kézzel pótolható: "
+                + ("A többi települt, a prefix használható. " if len(failed) < len(verbs) else "")
+                + "Kézzel pótolható: "
                 "winetricks -q <komponens> (a játék WINEPREFIX-ével)."
             )
+
+
+def _check_wine_available(env: dict) -> None:
+    """
+    Még a wineboot előtt kiszűri a biztosan hibás eseteket, hogy érthető üzenet
+    jelenjen meg a winetricks-komponensek hosszú hibalistája helyett.
+    """
+
+    from apps.core import dependencies
+
+    if shutil.which("wine", path=env.get("PATH")) is None:
+        raise WineSetupError(
+            "Nincs telepítve Wine, és a játék profilja sem ad meg letöltött Wine-verziót.\n\n"
+            "Telepítsd a Wine-t a Súgó > Első lépések (varázsló) menüponttal, vagy kézzel:\n"
+            + dependencies.manual_command(["wine", dependencies.WINE32_PACKAGE])
+        )
+
+    if dependencies.wine32_support() is None:
+        raise WineSetupError(
+            "Hiányzik a Wine 32 bites része (wine32:i386), ezért a Wine-prefix nem hozható létre. "
+            "A 32 bites Windows-játékokhoz, a telepítőkhöz és a letöltött Wine-verziókhoz is kell.\n\n"
+            "Telepítsd a Súgó > Első lépések (varázsló) menüponttal, vagy kézzel:\n"
+            + dependencies.manual_command([dependencies.WINE32_PACKAGE])
+        )
 
 
 def _known_winetricks_verbs(verbs: list[str]) -> list[str]:

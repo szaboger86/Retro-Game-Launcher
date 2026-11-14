@@ -28,6 +28,7 @@ from apps.core.game_store import APP_DATA_DIR
 from apps.core.logger import get_logger
 from apps.core.wine_game_finder import snapshot_exe_files
 from apps.core.wine_settings import (
+    WineSetupError,
     _slugify,
     apply_wine_settings,
     mark_drive_as_cdrom,
@@ -48,6 +49,8 @@ class _WineWorker(QThread):
     status = Signal(str)
     log = Signal(str)
     prepare_failed = Signal(str)
+    # A prefix nem jött létre: a telepítő / játék sem indulhat (nem csak részleges hiba).
+    setup_fatal = Signal(str)
 
     def __init__(self, game: dict, installer_path: str | None, parent=None) -> None:
         super().__init__(parent)
@@ -98,6 +101,11 @@ class _WineWorker(QThread):
                 should_cancel=lambda: self._cancelled,
                 output=self.log.emit,
             )
+        except WineSetupError as error:
+            logger.warning("A Wine-prefix nem jött létre: %s", error)
+            self.log.emit(f"[HIBA] {error}")
+            self.setup_fatal.emit(str(error))
+            return
         except Exception as error:
             logger.warning("A Wine-beállítások előkészítése nem sikerült: %s", error)
             self.prepare_failed.emit(str(error))
@@ -165,6 +173,8 @@ class WineInstallDialog(QDialog):
         self.setMinimumWidth(640)
 
         self.error: str | None = None
+        # Igaz, ha a Wine-prefix nem jött létre (a hiba nem csak részleges).
+        self.fatal = False
         self._elapsed = 0
         self._log_file = APP_DATA_DIR / "wine-setup.log"
 
@@ -218,6 +228,7 @@ class WineInstallDialog(QDialog):
         self._worker.status.connect(lambda text: self._append_log(f"# {text}"))
         self._worker.log.connect(self._append_log)
         self._worker.prepare_failed.connect(self._on_error)
+        self._worker.setup_fatal.connect(self._on_fatal)
         self._worker.finished.connect(self._on_finished)
 
     def exec(self) -> int:
@@ -256,6 +267,10 @@ class WineInstallDialog(QDialog):
 
     def _on_error(self, message: str) -> None:
         self.error = message
+
+    def _on_fatal(self, message: str) -> None:
+        self.error = message
+        self.fatal = True
 
     def _on_finished(self) -> None:
         self._timer.stop()

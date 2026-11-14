@@ -58,6 +58,7 @@ from apps.core.wine_game_finder import find_uninstaller
 from apps.core.iso_mount import link_cdrom_drive, mount_iso, mount_point_for, unmount_iso
 from apps.core.wine_settings import (
     WINE_PREFIXES_DIR,
+    WineSetupError,
     _slugify,
     apply_wine_settings,
     build_wine_command,
@@ -93,12 +94,19 @@ def run_wine_installer_and_find_game(window, game_data, installer_path):
     dialog = WineInstallDialog(game_data, installer_path, window)
     dialog.exec()
 
+    if dialog.fatal:
+        QMessageBox.critical(
+            window,
+            "Wine",
+            f"A Wine-prefix nem jött létre, ezért a telepítő nem indult el:\n\n{dialog.error}",
+        )
+        return
+
     if dialog.error:
         QMessageBox.warning(
             window,
             "Wine",
-            f"A Wine előkészítése vagy a telepítő indítása nem sikerült "
-            f"(lehet, hogy a Wine nincs telepítve):\n\n{dialog.error}",
+            f"A telepítés közben hiba történt:\n\n{dialog.error}",
         )
 
     if dialog.was_cancelled:
@@ -245,7 +253,15 @@ def open_add_game_dialog(window):
             prepare_dialog = WineInstallDialog(game_data, None, window)
             prepare_dialog.exec()
 
-            if prepare_dialog.error:
+            if prepare_dialog.fatal:
+                QMessageBox.critical(
+                    window,
+                    "Wine-beállítások",
+                    "A játék bekerült a listába, de a Wine-prefix nem jött létre:\n\n"
+                    f"{prepare_dialog.error}\n\n"
+                    "A hiba javítása után az első indításkor a launcher újra megpróbálja.",
+                )
+            elif prepare_dialog.error:
                 QMessageBox.warning(
                     window,
                     "Wine-beállítások",
@@ -845,7 +861,8 @@ def _ensure_wine_prefix(window, game) -> bool:
     Ha a Wine-prefix még nem létezik (pl. a játéklista betöltése után, mert a
     prefixek nem részei a listának), indítás előtt a profil szerint létrehozza.
     Nélküle a Wine egy alapértelmezett, 64 bites prefixet hozna létre a profil
-    (architektúra, winetricks, Windows-verzió) nélkül. Hamis, ha megszakították.
+    (architektúra, winetricks, Windows-verzió) nélkül. Hamis, ha megszakították,
+    vagy ha a prefix nem jött létre (pl. nincs Wine vagy hiányzik a 32 bites része).
     """
 
     if (wine_prefix_path(game) / "system.reg").exists():
@@ -856,6 +873,14 @@ def _ensure_wine_prefix(window, game) -> bool:
         dialog.exec()
 
         if dialog.was_cancelled:
+            return False
+
+        if dialog.fatal:
+            QMessageBox.critical(
+                window,
+                "Wine-prefix",
+                f"A játék nem indítható, mert a Wine-prefix nem jött létre:\n\n{dialog.error}",
+            )
             return False
 
         if dialog.error:
@@ -870,6 +895,9 @@ def _ensure_wine_prefix(window, game) -> bool:
 
     try:
         apply_wine_settings(game)
+    except WineSetupError as error:
+        logger.warning("A Wine-prefix nem jött létre, a játék nem indul: %s", error)
+        return False
     except Exception as error:
         logger.warning("A prefix előkészítése nem sikerült: %s", error)
 
