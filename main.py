@@ -122,6 +122,16 @@ def main():
     maybe_show_first_run(None)
     app.setQuitOnLastWindowClosed(True)
 
+    # A régi, közvetlenül wine-t / dosbox-ot hívó parancsikonok átírása a launcheren át
+    # indulóra, hogy a menüből indított játék is naplózzon.
+    from apps.core.desktop_writer import refresh_game_shortcuts
+    from apps.core.game_store import load_games
+
+    refreshed = refresh_game_shortcuts(load_games())
+
+    if refreshed:
+        logger.info("%d régi parancsikon frissítve (a launcheren át indulnak)", refreshed)
+
     # Főablak létrehozása.
     window = MainWindow()
 

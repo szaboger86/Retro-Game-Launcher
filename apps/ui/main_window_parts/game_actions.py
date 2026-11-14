@@ -24,6 +24,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -52,6 +53,7 @@ from apps.core.game_store import (
 from apps.ui.add_game_wizard import AddGameWizard
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
+from apps.core import log_filter as _log_filter_module
 from apps.core.game_logs import KIND_LAUNCH, delete_game_logs, move_game_logs, new_log_path
 from apps.core.logger import get_logger
 from apps.core.wine_game_finder import find_uninstaller
@@ -76,6 +78,8 @@ from apps.ui.runner_dialog import ensure_wine_runner_gui
 from apps.ui.wine_install_dialog import WineInstallDialog
 
 logger = get_logger(__name__)
+
+LOG_FILTER_SCRIPT = Path(_log_filter_module.__file__).resolve()
 
 def run_wine_installer_and_find_game(window, game_data, installer_path):
     """
@@ -988,28 +992,38 @@ def _popen_with_game_log(game, command, cwd=None, env=None):
     """
 
     log_path = new_log_path(game, KIND_LAUNCH)
-    output = None
+    log_filter = None
 
     if log_path is not None:
         try:
-            output = open(log_path, "w", encoding="utf-8")
-            output.write(
+            log_path.write_text(
                 f"# {game.get('name', '')} - indítás, "
                 f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
-                f"# Parancs: {' '.join(str(part) for part in command)}\n"
+                f"# Parancs: {' '.join(str(part) for part in command)}\n",
+                encoding="utf-8",
             )
-            output.flush()
-        except OSError as error:
-            logger.warning("A játék naplófájlja nem hozható létre: %s", error)
-            output = None
 
-    target = output if output is not None else subprocess.DEVNULL
+            # A kimenet a szűrőn át kerül a naplóba (színkódok nélkül, az ismétlődő sorok
+            # összevonva). Saját munkamenetben fut, így a launcher bezárása után is naplóz.
+            log_filter = subprocess.Popen(
+                [sys.executable, "-I", str(LOG_FILTER_SCRIPT), str(log_path)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError as error:
+            logger.warning("A játék naplója nem indítható: %s", error)
+            log_filter = None
+
+    target = log_filter.stdin if log_filter is not None else subprocess.DEVNULL
 
     try:
         subprocess.Popen(command, env=env, cwd=cwd, stdout=target, stderr=subprocess.STDOUT)
     finally:
-        if output is not None:
-            output.close()
+        # A szűrő bemenetét csak a játék tartja nyitva: ha kilép, a szűrő is befejezi.
+        if log_filter is not None:
+            log_filter.stdin.close()
 
 
 def launch_game(window, game, use_desktop_entry=True):
@@ -1058,7 +1072,14 @@ def launch_game(window, game, use_desktop_entry=True):
         # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni.
         _mount_game_iso_if_needed(game)
 
-    if use_desktop_entry and desktop_path and Path(desktop_path).exists():
+    # A Wine-os és DOSBox-os játékot a launcher mindig maga indítja (nem a menübejegyzésen
+    # át), hogy a kimenete a játék naplójába kerüljön, és a profil beállításai érvényesek legyenek.
+    if (
+        use_desktop_entry
+        and game_type not in ("wine", "dosbox")
+        and desktop_path
+        and Path(desktop_path).exists()
+    ):
         subprocess.Popen(["gtk-launch", Path(desktop_path).stem])
         return
 
@@ -1066,7 +1087,7 @@ def launch_game(window, game, use_desktop_entry=True):
         working_dir = str(Path(executable_path).parent)
 
         if game_type == "dosbox":
-            _popen_with_game_log(game, ["dosbox", executable_path], cwd=working_dir)
+            _popen_with_game_log(game, ["dosbox", executable_path, "-exit"], cwd=working_dir)
             return
 
         if game_type == "wine":
