@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 
-from apps.core import crack_installer, game_logs
+from apps.core import crack_installer, game_logs, prefix_isolation
 from apps.core.wine_game_finder import find_game_candidates
 from apps.core.wine_settings import wine_env_for_game, wine_prefix_path
 from apps.ui.crack_dialog import CrackCopyDialog
@@ -188,6 +188,12 @@ class GamePropertiesDialog(QDialog):
             self.winecfg_button = QPushButton("Wine-konfiguráció megnyitása (winecfg)")
             self.winecfg_button.clicked.connect(self._open_winecfg)
 
+            self.isolation_label = QLabel()
+            self.isolation_label.setWordWrap(True)
+            self.isolation_button = QPushButton("Prefix elszigetelése...")
+            self.isolation_button.clicked.connect(self._isolate_prefix)
+            self._refresh_isolation_status()
+
         # Naplók fül (minden játéknál: a Wine és a DOSBox kimenete is ide kerül)
         self.logging_checkbox = QCheckBox("Naplózás ehhez a játékhoz")
         self.logging_checkbox.setChecked(game_logs.logging_enabled(game))
@@ -347,6 +353,12 @@ class GamePropertiesDialog(QDialog):
         layout.addWidget(self.wine_editor)
         layout.addWidget(self.winecfg_button)
         layout.addWidget(self.prefix_label)
+
+        isolation_box = QGroupBox("Saját mappáid elszigetelése")
+        isolation_layout = QVBoxLayout(isolation_box)
+        isolation_layout.addWidget(self.isolation_label)
+        isolation_layout.addWidget(self.isolation_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(isolation_box)
         layout.addStretch(1)
 
         scroll = QScrollArea()
@@ -355,6 +367,64 @@ class GamePropertiesDialog(QDialog):
         scroll.setWidget(content)
 
         return scroll
+
+    # --- prefix elszigetelése ---------------------------------------------
+
+    def _refresh_isolation_status(self) -> None:
+        prefix = wine_prefix_path(self._original_game)
+        links = prefix_isolation.linked_folders(prefix)
+
+        if prefix_isolation.user_dir(prefix) is None:
+            text, enabled = "A prefix még nem jött létre.", False
+        elif links:
+            names = ", ".join(sorted(links))
+            text = (
+                f"Ezek a prefix-mappák a saját mappáidra mutatnak: {names}. "
+                "A játék beállításai és mentései így a saját mappáidba (pl. ~/Dokumentumok) "
+                "kerülnek, és a prefix törlése után is ott maradnak."
+            )
+            enabled = True
+        else:
+            text, enabled = (
+                "A prefix el van szigetelve: a játék beállításai és mentései a prefixben vannak.",
+                False,
+            )
+
+        self.isolation_label.setText(text)
+        self.isolation_button.setEnabled(enabled)
+
+    def _isolate_prefix(self) -> None:
+        from apps.core.game_files import DRIVE_PREFIX, keep_paths_for
+
+        prefix = wine_prefix_path(self._original_game)
+        keep = [path for path in keep_paths_for(self._original_game) if not path.startswith(DRIVE_PREFIX)]
+        note = (
+            "\n\nA profil megőrzendő fájljait átmásolom a prefixbe:\n" + "\n".join(keep)
+            if keep
+            else ""
+        )
+
+        answer = QMessageBox.question(
+            self,
+            "Prefix elszigetelése",
+            "A prefix Dokumentumok, Asztal stb. mappái ezután nem a saját mappáidra mutatnak, "
+            "hanem a prefixen belüli, saját mappák lesznek. A saját mappáidból semmi nem törlődik."
+            + note
+            + "\n\nFolytatod?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        isolated = prefix_isolation.isolate_prefix(prefix, keep)
+        self._refresh_isolation_status()
+        QMessageBox.information(
+            self,
+            "Prefix elszigetelése",
+            "Elszigetelt mappák: " + ", ".join(isolated) if isolated else "Nem volt mit elszigetelni.",
+        )
 
     # Ennyit töltünk be egy naplóból (a vége számít); a Wine-napló több száz MB is lehet.
     LOG_VIEW_LIMIT = 2 * 1024 * 1024
