@@ -54,7 +54,7 @@ from apps.ui.add_game_wizard import AddGameWizard
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
 from apps.core import log_filter as _log_filter_module
-from apps.core.game_logs import KIND_LAUNCH, delete_game_logs, move_game_logs, new_log_path
+from apps.core.game_logs import KIND_LAUNCH, delete_game_logs, dxvk_log_level, move_game_logs, new_log_path
 from apps.core.logger import get_logger
 from apps.core.wine_game_finder import find_uninstaller
 
@@ -1109,6 +1109,8 @@ def launch_game(window, game, use_desktop_entry=True):
             # látszik az ok. Ha a játéknál ki van kapcsolva a naplózás, a kimenet eldobódik.
             env = wine_env_for_game(game)
             env.setdefault("WINEDEBUG", "err+all,fixme-all")
+            # A profil saját DXVK_LOG_LEVEL-je (env) elsőbbséget élvez.
+            env.setdefault("DXVK_LOG_LEVEL", dxvk_log_level(game))
             _popen_with_game_log(game, command, cwd=working_dir, env=env)
             return
 

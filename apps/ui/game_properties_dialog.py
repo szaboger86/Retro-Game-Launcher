@@ -196,6 +196,16 @@ class GamePropertiesDialog(QDialog):
             "Nagy lehet, ezért kikapcsolható."
         )
 
+        self.dxvk_verbose_checkbox = QCheckBox("Részletes DXVK-napló (információs sorok is)")
+        self.dxvk_verbose_checkbox.setChecked(bool(game.get(game_logs.DXVK_VERBOSE_KEY)))
+        self.dxvk_verbose_checkbox.setToolTip(
+            "Alapból a DXVK csak a figyelmeztetéseket és a hibákat írja a naplóba. "
+            "Hibakereséshez kapcsold be: ekkor a grafikus eszköz teljes leírása is bekerül."
+        )
+        self.dxvk_verbose_checkbox.setVisible(self._is_wine)
+        self.dxvk_verbose_checkbox.setEnabled(self.logging_checkbox.isChecked())
+        self.logging_checkbox.toggled.connect(self.dxvk_verbose_checkbox.setEnabled)
+
         self.log_combo = QComboBox()
         self.log_combo.currentIndexChanged.connect(self._show_selected_log)
 
@@ -353,6 +363,9 @@ class GamePropertiesDialog(QDialog):
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         form.addRow("", self.logging_checkbox)
+
+        if self._is_wine:
+            form.addRow("", self.dxvk_verbose_checkbox)
         form.addRow("Napló kiválasztása:", self.log_combo)
         form.addRow("Naplófájl helye:", self.log_path_edit)
 
@@ -476,6 +489,9 @@ class GamePropertiesDialog(QDialog):
             updated_game["wine_settings"] = self.wine_editor.settings()
 
         updated_game[game_logs.LOGGING_KEY] = self.logging_checkbox.isChecked()
+
+        if self._is_wine:
+            updated_game[game_logs.DXVK_VERBOSE_KEY] = self.dxvk_verbose_checkbox.isChecked()
 
         # Az indítás típusát szándékosan nem módosítjuk.
         return updated_game

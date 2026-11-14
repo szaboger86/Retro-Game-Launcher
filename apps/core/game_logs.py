@@ -26,6 +26,14 @@ GAME_LOGS_DIR = APP_DATA_DIR / "logs" / "games"
 # A játék adataiban: igaz/hamis, alapból igaz.
 LOGGING_KEY = "logging_enabled"
 
+# A játék adataiban: igaz, ha a DXVK minden információs sort is naplóz (alapból csak
+# a figyelmeztetéseket és a hibákat, mert az eszközleírás indításonként több száz sor).
+DXVK_VERBOSE_KEY = "dxvk_verbose_log"
+
+
+def dxvk_log_level(game: dict) -> str:
+    return "info" if game.get(DXVK_VERBOSE_KEY) else "warn"
+
 KIND_INSTALL = "telepites"
 KIND_LAUNCH = "inditas"
 KIND_LABELS = {KIND_INSTALL: "Telepítés", KIND_LAUNCH: "Indítás"}
