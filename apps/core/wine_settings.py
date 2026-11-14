@@ -290,6 +290,16 @@ def apply_wine_settings(
             "(telepítés közben: Részletek megjelenítése)."
         )
 
+    if new_prefix:
+        # A Dokumentumok, Asztal stb. ne a valódi saját mappáidra mutasson: a játék
+        # beállításai és mentései a prefixben maradjanak (lásd prefix_isolation.py).
+        from apps.core.prefix_isolation import isolate_prefix
+
+        isolated = isolate_prefix(prefix)
+
+        if isolated and output:
+            output("[elszigetelt mappák a prefixben: " + ", ".join(isolated) + "]")
+
     say("Windows-verzió beállítása...")
     _set_windows_version(env, windows_version)
 

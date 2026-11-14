@@ -26,6 +26,9 @@ Támogatott kulcsok (mind elhagyható):
   keep_paths       a prefix felhasználói mappájához (drive_c/users/<név>) viszonyított fájlok /
                    mappák, amik a "Játéklista mentése" exportba kerülnek és új prefixbe
                    visszamásolódnak (pl. game.cfg: felbontás)
+  config_values    {"felhasználói mappához (vagy C:/-rel a drive_c-hez) viszonyított fájl":
+                   {"kulcs": "érték"}}: minden indítás előtt beíródik a játék beállítófájljába;
+                   {screen_width} / {screen_height}: a kijelző natív felbontása
   executable       a játék indítófájlja a prefix drive_c mappájához viszonyítva
                    (felülírja a parancsikonból talált jelöltet)
   disable_sync     True: WINEESYNC=0 és WINEFSYNC=0
@@ -119,6 +122,14 @@ PROFILES: dict[str, dict] = {
             # A DXVK nélkül a játék a Wine OpenGL-es wined3d-jén futna.
             "winetricks": ["vcrun2005", "vcrun2013", "dxvk"],
             "files": {"dxvk.conf": "d3d9.maxAvailableMemory = 8192\n"},
+            # Waylandon csak a kijelző natív felbontásán jó helyen az egér (a Crysis első
+            # indításkor 1024x768-at írna); minden indítás előtt beíródik.
+            "config_values": {
+                "Documents/My Games/Crysis/game.cfg": {
+                    "r_Width": "{screen_width}",
+                    "r_Height": "{screen_height}",
+                },
+            },
             # A felbontás (game.cfg) és a játékosprofilok; a mentések (SaveGames) nagyok, kimaradnak.
             "keep_paths": [
                 "Documents/My Games/Crysis/game.cfg",

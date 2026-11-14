@@ -54,6 +54,7 @@ from apps.ui.add_game_wizard import AddGameWizard
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
 from apps.core import log_filter as _log_filter_module
+from apps.core.game_config import apply_config_values
 from apps.core.game_logs import KIND_LAUNCH, delete_game_logs, dxvk_log_level, move_game_logs, new_log_path
 from apps.core.logger import get_logger
 from apps.core.wine_game_finder import find_uninstaller
@@ -1102,6 +1103,7 @@ def launch_game(window, game, use_desktop_entry=True):
                 return
 
             _mount_game_iso_if_needed(game)
+            apply_config_values(game)
             command = build_wine_command(game, executable_path)
 
             # A játék kimenete (Wine-hibák, DXVK, gamescope) a játék saját, időbélyeges
