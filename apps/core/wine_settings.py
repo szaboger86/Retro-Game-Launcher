@@ -252,7 +252,7 @@ def apply_wine_settings(
     if new_prefix and arch in ("win32", "win64"):
         boot_env["WINEARCH"] = arch
 
-    _check_wine_available(env)
+    _check_wine_available(env, arch if new_prefix else None)
 
     say("A Wine-prefix létrehozása...")
 
@@ -364,7 +364,7 @@ def apply_wine_settings(
             )
 
 
-def _check_wine_available(env: dict) -> None:
+def _check_wine_available(env: dict, arch: str | None = None) -> None:
     """
     Még a wineboot előtt kiszűri a biztosan hibás eseteket, hogy érthető üzenet
     jelenjen meg a winetricks-komponensek hosszú hibalistája helyett.
@@ -377,6 +377,19 @@ def _check_wine_available(env: dict) -> None:
             "Nincs telepítve Wine, és a játék profilja sem ad meg letöltött Wine-verziót.\n\n"
             "Telepítsd a Wine-t a Súgó > Első lépések (varázsló) menüponttal, vagy kézzel:\n"
             + dependencies.manual_command(["wine", dependencies.WINE32_PACKAGE])
+        )
+
+    wine_path = shutil.which("wine", path=env.get("PATH")) or ""
+    system_wine = not str(Path(wine_path).resolve()).startswith(str(WINE_RUNNERS_DIR.resolve()))
+
+    # A rendszer Wine-jával 64 bites prefixhez a wine64 csomag is kell (Debianon a "wine"
+    # csomag nem húzza be, ha a wine32 már fent van).
+    if arch == "win64" and system_wine and dependencies.wine64_support() is None:
+        raise WineSetupError(
+            "Ehhez a játékhoz 64 bites Wine-prefix kell, de hiányzik a Wine 64 bites része "
+            "(wine64).\n\n"
+            "Telepítsd a Súgó > Első lépések (varázsló) menüponttal, vagy kézzel:\n"
+            + dependencies.manual_command([dependencies.WINE64_PACKAGE])
         )
 
     if dependencies.wine32_support() is None:

@@ -77,7 +77,8 @@ def _dpkg_installed(package: str) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
 
-    return result.returncode == 0 and result.stdout.strip().endswith("installed")
+    # pl. "install ok installed"; a "not-installed" (törölt csomag maradványa) nem számít.
+    return result.returncode == 0 and result.stdout.split()[-1:] == ["installed"]
 
 
 SOUNDFONT = Path("/usr/share/sounds/sf2/FluidR3_GM.sf2")
@@ -106,6 +107,27 @@ def i386_enabled() -> bool:
     return "i386" in result.stdout.split()
 
 
+WINE64_PACKAGE = "wine64"
+WINE64_LOADERS = (Path("/usr/lib/wine/wine64"), Path("/usr/bin/wine64"))
+
+
+def wine64_support() -> str | None:
+    """
+    A Wine 64 bites része. Debianon a "wine" csomag a wine64 VAGY a wine32 csomagot
+    húzza be: ha a wine32:i386 már fent van, a wine64 kimarad, és 64 bites prefix
+    (pl. "WINEARCH set to win64 but ... is a 32-bit installation") nem hozható létre.
+    """
+
+    if shutil.which("dpkg-query") is not None:
+        return WINE64_PACKAGE if _dpkg_installed(WINE64_PACKAGE) else None
+
+    for loader in WINE64_LOADERS:
+        if loader.is_file():
+            return str(loader)
+
+    return None
+
+
 def wine32_support() -> str | None:
     """A 32 bites Wine-támogatás helye, ha megvan (egyébként None)."""
 
@@ -121,6 +143,11 @@ DEPENDENCIES: tuple[Dependency, ...] = (
     Dependency(
         "wine", "Wine", "wine", "wine", RECOMMENDED,
         "Windows-os játékok (egyes profilok saját Wine-verziót használnak)",
+    ),
+    Dependency(
+        "wine64", "Wine 64 bites része", "", WINE64_PACKAGE, RECOMMENDED,
+        "64 bites Windows-játékok (pl. Crysis) és 64 bites Wine-prefixek",
+        checker=wine64_support,
     ),
     Dependency(
         "wine32", "Wine 32 bites része", "", WINE32_PACKAGE, RECOMMENDED,
