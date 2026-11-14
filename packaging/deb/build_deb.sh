@@ -108,7 +108,7 @@ chmod 644 "${BUILD_DIR}/etc/apt/sources.list.d/retro-game-launcher.sources"
 chmod 644 "${BUILD_DIR}/usr/share/keyrings/retro-game-launcher-archive-keyring.gpg"
 
 # .deb csomag elkészítése -- explicit, fix kimeneti fájlnévvel.
-dpkg-deb --build "${BUILD_DIR}" "${OUTPUT_FILE}"
+dpkg-deb --root-owner-group --build "${BUILD_DIR}" "${OUTPUT_FILE}"
 
 echo
 echo "Elkészült:"
