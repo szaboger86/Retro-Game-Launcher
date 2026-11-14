@@ -18,6 +18,7 @@ from apps.core.logger import get_logger
 from apps.core.game_store import (
     APP_DATA_DIR,
     DATA_DIR_ENV,
+    DATA_PACKAGE,
     IS_DEV_INSTANCE,
     IS_SOURCE_RUN,
     USES_INSTALLED_DATA,
@@ -26,10 +27,14 @@ from apps.core.game_store import (
 
 APPLICATIONS_DIR = Path.home() / ".local" / "share" / "applications"
 
-# A fejlesztői példány saját parancsikon-fájlneveket használ, hogy ne írja felül
-# a telepített program ikonjait.
-DESKTOP_SUFFIX = "-dev" if IS_DEV_INSTANCE else ""
-DISPLAY_SUFFIX = " (dev)" if IS_DEV_INSTANCE else ""
+# A fejlesztői és az előzetes (preview) példány saját parancsikon-fájlneveket használ,
+# hogy ne írja felül a stabil program játék-ikonjait.
+if IS_DEV_INSTANCE:
+    DESKTOP_SUFFIX, DISPLAY_SUFFIX = "-dev", " (dev)"
+elif DATA_PACKAGE and DATA_PACKAGE.endswith("-preview"):
+    DESKTOP_SUFFIX, DISPLAY_SUFFIX = "-preview", " (preview)"
+else:
+    DESKTOP_SUFFIX, DISPLAY_SUFFIX = "", ""
 
 
 
@@ -68,8 +73,12 @@ def launcher_exec_prefix() -> str:
 
     # A telepített program adataihoz tartozó parancsikon a telepített programot hívja,
     # akkor is, ha a forráskódból szerkesztjük (különben a forráskódra mutatna).
-    if IS_SOURCE_RUN and USES_INSTALLED_DATA and shutil.which("retro-game-launcher"):
-        return "retro-game-launcher"
+    if IS_SOURCE_RUN and DATA_PACKAGE and shutil.which(DATA_PACKAGE):
+        return DATA_PACKAGE
+
+    # Telepítve: a saját csomag parancsa (stabil vagy preview).
+    if not IS_SOURCE_RUN and DATA_PACKAGE:
+        return DATA_PACKAGE
 
     main_py = Path(__file__).resolve().parents[2] / "main.py"
 

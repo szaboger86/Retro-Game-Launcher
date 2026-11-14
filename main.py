@@ -22,9 +22,10 @@ from pathlib import Path
 
 def _apply_data_option() -> None:
     """
-    `--data installed|dev|<mappa>`: melyik adatmappát használja a program.
+    `--data installed|preview|dev|<mappa>`: melyik adatmappát használja a program.
 
-    - installed: a telepített program adatai (~/.local/share/retro-game-launcher)
+    - installed: a telepített stabil program adatai (~/.local/share/retro-game-launcher)
+    - preview: a telepített előzetes program adatai (~/.local/share/retro-game-launcher-preview)
     - dev: a forráskódos példány adatai (a projekt dev-data mappája; ez az alapértelmezés)
     - <mappa>: tetszőleges adatmappa
 
@@ -48,10 +49,9 @@ def _apply_data_option() -> None:
     if value is None:
         return
 
-    if value == "installed":
-        os.environ["RETRO_GAME_LAUNCHER_DATA_DIR"] = str(
-            Path.home() / ".local" / "share" / "retro-game-launcher"
-        )
+    if value in ("installed", "preview"):
+        folder = "retro-game-launcher" + ("-preview" if value == "preview" else "")
+        os.environ["RETRO_GAME_LAUNCHER_DATA_DIR"] = str(Path.home() / ".local" / "share" / folder)
     elif value == "dev":
         os.environ.pop("RETRO_GAME_LAUNCHER_DATA_DIR", None)
     else:

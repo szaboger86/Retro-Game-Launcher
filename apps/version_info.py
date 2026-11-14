@@ -9,7 +9,8 @@ a Névjegy ablak és a dokumentációs verzió ebből az egy értékből dolgozi
 APP_VERSION = "0.3.0"
 
 # Az alkalmazás RDNS azonosítója: ez a .desktop fájl, az ikon és a metainfo neve is.
-APP_ID = "io.github.szabogergely26.RetroGameLauncher"
+# A csatornától függ (a preview csomagé ...RetroGameLauncher.Preview), lásd apps/channel.py.
+from apps.channel import APP_DISPLAY_NAME, APP_ID, CHANNEL, CHANNEL_LABEL  # noqa: E402,F401
 
 BUILD_DEB_YML_VERSION = APP_VERSION
 PUBLISH_APT_REPO_YML_VERSION = APP_VERSION

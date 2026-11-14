@@ -280,7 +280,7 @@ class SettingsDialog(QDialog):
             QMessageBox.warning(
                 self,
                 "MIDI-szolgáltatás",
-                "A szolgáltatás nem indult el. Részletek: ~/.local/share/retro-game-launcher/fluidsynth.log",
+                f"A szolgáltatás nem indult el. Részletek: {APP_DATA_DIR / 'fluidsynth.log'}",
             )
 
         self._refresh_midi_status()
