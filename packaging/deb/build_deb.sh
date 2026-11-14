@@ -1,38 +1,79 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Használat:
+#   packaging/deb/build_deb.sh stable    -> build/retro-game-launcher.deb
+#   packaging/deb/build_deb.sh preview   -> build/retro-game-launcher-preview.deb
+#
+# Csatorna nélkül az aktuális git-ág dönt: "main" -> stable, "preview" -> preview,
+# más ágon kötelező megadni.
+#
+# A stabil (retro-game-launcher) és az előzetes (retro-game-launcher-preview) csomag
+# külön csomagnév, programmappa, parancs, menübejegyzés és adatmappa alatt fut, ezért
+# egymás mellé telepíthető, nem írják felül egymást. A csatornát a csomagba kerülő
+# apps/channel.py másolatába írjuk (a repóban az mindig "dev").
+
 # Mindig a projekt gyökeréből dolgozunk, akkor is,
 # ha a scriptet a packaging mappából indítjuk.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$PROJECT_ROOT"
 
-# A Debian csomag neve. Ez marad kisbetűs, kötőjeles csomagnév.
-PACKAGE_NAME="retro-game-launcher"
+CHANNEL="${1:-}"
 
-# Az alkalmazás modern AppStream / desktop azonosítója.
-# Ezt használja a .desktop fájl neve, a metainfo fájl neve és az ikon neve is.
-APP_ID="io.github.szabogergely26.RetroGameLauncher"
+if [ -z "$CHANNEL" ]; then
+  BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
 
-# Aktuális csomagverzió a control fájlhoz és az AppStream metainfo-hoz.
-# FONTOS: ellenőrizd/igazítsd ezt az importot az apps/version_info.py tényleges tartalmához!
-VERSION="$(python3 -c 'from apps.version_info import APP_VERSION; print(APP_VERSION)')"
+  case "$BRANCH" in
+    main) CHANNEL="stable" ;;
+    preview) CHANNEL="preview" ;;
+    *)
+      echo "HIBA: a(z) '$BRANCH' ágon add meg a csatornát: build_deb.sh stable|preview" >&2
+      exit 1
+      ;;
+  esac
+fi
 
-# Ide épül fel a Debian csomag könyvtárszerkezete (belső staging mappa,
-# ennek a neve nem kerül ki sehova, csak build közben létezik).
-BUILD_DIR="build/${PACKAGE_NAME}_${VERSION}_all"
+if [ "$CHANNEL" != "stable" ] && [ "$CHANNEL" != "preview" ]; then
+  echo "HIBA: ismeretlen csatorna: $CHANNEL (stable vagy preview)" >&2
+  exit 1
+fi
 
-# A végleges kimeneti .deb fájl -- ez MINDIG fix nevű, verziószám nélkül,
-# hogy a weboldali/APT letöltési linket soha ne kelljen módosítani.
+# A nevek egy helyről, az apps/channel.py-ból jönnek.
+read -r PACKAGE_NAME APP_ID < <(python3 -c "
+from apps.channel import app_id, package_name
+print(package_name('$CHANNEL'), app_id('$CHANNEL'))
+")
+DISPLAY_NAME="$(python3 -c "from apps.channel import display_name; print(display_name('$CHANNEL'))")"
+
+# Csomagverzió: a stabilé az APP_VERSION, a preview-é ennél kisebbnek számító, időbélyeges
+# változat (pl. 0.3.0~preview202611141530), így minden új preview-build frissítésnek számít.
+BASE_VERSION="$(python3 -c 'from apps.version_info import APP_VERSION; print(APP_VERSION)')"
+
+if [ "$CHANNEL" = "preview" ]; then
+  VERSION="${BASE_VERSION}~preview$(date +%Y%m%d%H%M)"
+else
+  VERSION="$BASE_VERSION"
+fi
+
+# Ide épül fel a csomag (belső staging mappa, csak build közben kell).
+BUILD_DIR="build/${PACKAGE_NAME}_staging"
+
+# A végleges .deb -- fix nevű, verziószám nélkül, hogy a letöltési link ne változzon.
 OUTPUT_FILE="build/${PACKAGE_NAME}.deb"
 
+TEMPLATE_ID="io.github.szabogergely26.RetroGameLauncher"
+
 echo "Projekt gyökér: $PROJECT_ROOT"
+echo "Csatorna: $CHANNEL"
 echo "Csomag neve: $PACKAGE_NAME"
+echo "Azonosító: $APP_ID"
 echo "Verzió: $VERSION"
 echo "Kimeneti fájl: $OUTPUT_FILE"
 
-# Korábbi build törlése.
-rm -rf build
+# Csak ennek a csomagnak a korábbi buildje törlődik (a másik csatornáé marad).
+rm -rf "$BUILD_DIR" "$OUTPUT_FILE"
+mkdir -p build
 mkdir -p "${BUILD_DIR}/DEBIAN"
 mkdir -p "${BUILD_DIR}/usr/share/${PACKAGE_NAME}"
 mkdir -p "${BUILD_DIR}/usr/bin"
@@ -40,74 +81,83 @@ mkdir -p "${BUILD_DIR}/usr/share/applications"
 mkdir -p "${BUILD_DIR}/usr/share/icons/hicolor/256x256/apps"
 mkdir -p "${BUILD_DIR}/usr/share/metainfo"
 
-mkdir -p "${BUILD_DIR}/etc/apt/sources.list.d"
-mkdir -p "${BUILD_DIR}/usr/share/keyrings"
-
 # Programfájlok bemásolása a csomag /usr/share alatti saját mappájába.
 cp -r apps "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/"
 cp main.py "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/"
 cp requirements.txt "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/"
+find "${BUILD_DIR}/usr/share/${PACKAGE_NAME}" -name "__pycache__" -type d -prune -exec rm -rf {} +
+
+# A csatorna beírása a csomagba kerülő másolatba.
+sed -i "s/^CHANNEL = \"dev\"$/CHANNEL = \"${CHANNEL}\"/" \
+  "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/apps/channel.py"
+grep -q "^CHANNEL = \"${CHANNEL}\"$" "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/apps/channel.py" \
+  || { echo "HIBA: a csatorna nem írható be az apps/channel.py-ba" >&2; exit 1; }
+
+# Debian control fájl: csomagnév, verzió, leírás.
+cp packaging/debian/control.template "${BUILD_DIR}/DEBIAN/control"
+sed -i "s/^Package: .*/Package: ${PACKAGE_NAME}/" "${BUILD_DIR}/DEBIAN/control"
+sed -i "s/^Version: .*/Version: ${VERSION}/" "${BUILD_DIR}/DEBIAN/control"
+sed -i "s/^Description: .*/Description: ${DISPLAY_NAME}/" "${BUILD_DIR}/DEBIAN/control"
+
+if [ "$CHANNEL" = "preview" ]; then
+  printf ' .\n Ez az előzetes (preview) változat: a stabil retro-game-launcher\n csomag mellé telepíthető, saját adatmappát használ\n (~/.local/share/retro-game-launcher-preview).\n' \
+    >> "${BUILD_DIR}/DEBIAN/control"
+fi
+
+# .desktop indító: a csatorna saját azonosítójával, nevével és parancsával.
+sed -e "s/^Name=.*/Name=${DISPLAY_NAME}/" \
+    -e "s/^Exec=.*/Exec=${PACKAGE_NAME}/" \
+    -e "s/^Icon=.*/Icon=${APP_ID}/" \
+    "packaging/debian/${TEMPLATE_ID}.desktop" \
+    > "${BUILD_DIR}/usr/share/applications/${APP_ID}.desktop"
+
+# Parancssori wrapper (a csomag saját programmappájába lép).
+cat > "${BUILD_DIR}/usr/bin/${PACKAGE_NAME}" <<EOF_BIN
+#!/bin/sh
+cd /usr/share/${PACKAGE_NAME} || exit 1
+exec python3 main.py "\$@"
+EOF_BIN
+
+# Alkalmazásikon a csatorna azonosítójával.
+cp packaging/icons/retro-game-launcher.png \
+  "${BUILD_DIR}/usr/share/icons/hicolor/256x256/apps/${APP_ID}.png"
+
+# AppStream metainfo: azonosító, név, indító és verzió.
+sed -e "s|<id>${TEMPLATE_ID}</id>|<id>${APP_ID}</id>|" \
+    -e "s|<name>Retro Game Launcher</name>|<name>${DISPLAY_NAME}</name>|" \
+    -e "s|${TEMPLATE_ID}.desktop|${APP_ID}.desktop|" \
+    -e "s/release version=\"[^\"]*\"/release version=\"${VERSION}\"/" \
+    "packaging/debian/${TEMPLATE_ID}.metainfo.xml" \
+    > "${BUILD_DIR}/usr/share/metainfo/${APP_ID}.metainfo.xml"
+
+# APT szoftverforrás és GPG kulcs csak a stabil csomagban: a két csomag nem tartalmazhatja
+# ugyanazt a fájlt (különben nem telepíthetők egymás mellé).
+if [ "$CHANNEL" = "stable" ]; then
+  mkdir -p "${BUILD_DIR}/etc/apt/sources.list.d" "${BUILD_DIR}/usr/share/keyrings"
+  cp packaging/debian/retro-game-launcher.sources \
+    "${BUILD_DIR}/etc/apt/sources.list.d/retro-game-launcher.sources"
+  cp packaging/keys/retro-game-launcher-archive-keyring.gpg \
+    "${BUILD_DIR}/usr/share/keyrings/retro-game-launcher-archive-keyring.gpg"
+fi
 
 # Mellékelt Wine-verziók (packaging/runners/*.tar.xz, nem része a git repónak, nagy fájlok).
 # A program ezekből csomagolja ki a ~/Games/runners mappába, így a weboldaltól függetlenül,
-# offline is működik; ha nincs mellékelve, a program letölti (SHA256-ellenőrzéssel).
+# internet nélkül is telepíthető a játékokhoz kért Wine.
 if compgen -G "packaging/runners/*.tar.xz" > /dev/null; then
   mkdir -p "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/runners"
   cp packaging/runners/*.tar.xz "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/runners/"
-  chmod 644 "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/runners/"*.tar.xz
   echo "==> Mellékelt Wine-verziók:"
   ls -1 "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/runners/"
 else
   echo "==> Nincs mellékelt Wine-verzió (packaging/runners/ üres), a program letölti, ha kell."
 fi
 
-# Debian control fájl bemásolása és verzió beállítása.
-cp packaging/debian/control.template "${BUILD_DIR}/DEBIAN/control"
-sed -i "s/^Version: .*/Version: ${VERSION}/" "${BUILD_DIR}/DEBIAN/control"
+# Jogosultságok: könyvtárak 755, fájlok 644, a wrapper futtatható.
+find "${BUILD_DIR}" -type d -exec chmod 755 {} +
+find "${BUILD_DIR}" -type f -exec chmod 644 {} +
+chmod 755 "${BUILD_DIR}/usr/bin/${PACKAGE_NAME}"
 
-# .desktop indító bemásolása RDNS fájlnévvel.
-cp "packaging/debian/${APP_ID}.desktop" \
-  "${BUILD_DIR}/usr/share/applications/${APP_ID}.desktop"
-
-# Parancssori wrapper bemásolása.
-cp packaging/linux/retro-game-launcher \
-  "${BUILD_DIR}/usr/bin/retro-game-launcher"
-
-# Alkalmazásikon bemásolása RDNS néven.
-cp packaging/icons/retro-game-launcher.png \
-  "${BUILD_DIR}/usr/share/icons/hicolor/256x256/apps/${APP_ID}.png"
-
-# AppStream metainfo bemásolása RDNS fájlnévvel és verzió beállítása.
-cp "packaging/debian/${APP_ID}.metainfo.xml" \
-  "${BUILD_DIR}/usr/share/metainfo/${APP_ID}.metainfo.xml"
-sed -i "s/release version=\"[^\"]*\"/release version=\"${VERSION}\"/" \
-  "${BUILD_DIR}/usr/share/metainfo/${APP_ID}.metainfo.xml"
-
-# APT szoftverforrás és GPG kulcs bemásolása, hogy a csomag telepítése után
-# az apt update azonnal megtalálja a GitHub Pages-en publikált repót.
-cp packaging/debian/retro-game-launcher.sources \
-  "${BUILD_DIR}/etc/apt/sources.list.d/retro-game-launcher.sources"
-
-cp packaging/keys/retro-game-launcher-archive-keyring.gpg \
-  "${BUILD_DIR}/usr/share/keyrings/retro-game-launcher-archive-keyring.gpg"
-
-
-
-
-
-
-
-# Jogosultságok beállítása.
-chmod 755 "${BUILD_DIR}/usr/bin/retro-game-launcher"
-chmod 755 "${BUILD_DIR}/DEBIAN"
-chmod 644 "${BUILD_DIR}/DEBIAN/control"
-chmod 644 "${BUILD_DIR}/usr/share/applications/${APP_ID}.desktop"
-chmod 644 "${BUILD_DIR}/usr/share/icons/hicolor/256x256/apps/${APP_ID}.png"
-chmod 644 "${BUILD_DIR}/usr/share/metainfo/${APP_ID}.metainfo.xml"
-chmod 644 "${BUILD_DIR}/etc/apt/sources.list.d/retro-game-launcher.sources"
-chmod 644 "${BUILD_DIR}/usr/share/keyrings/retro-game-launcher-archive-keyring.gpg"
-
-# .deb csomag elkészítése -- explicit, fix kimeneti fájlnévvel.
+# .deb csomag elkészítése -- a fájlok tulajdonosa root.
 dpkg-deb --root-owner-group --build "${BUILD_DIR}" "${OUTPUT_FILE}"
 
 echo

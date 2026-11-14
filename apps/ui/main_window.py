@@ -24,8 +24,14 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow
 
-from apps.core.game_store import IS_DEV_INSTANCE, IS_SOURCE_RUN, USES_INSTALLED_DATA, load_games
-from apps.version_info import APP_ID
+from apps.core.game_store import (
+    DATA_PACKAGE,
+    IS_DEV_INSTANCE,
+    IS_SOURCE_RUN,
+    USES_INSTALLED_DATA,
+    load_games,
+)
+from apps.version_info import APP_DISPLAY_NAME, APP_ID
 
 # Main_Window_parts:
 
@@ -94,11 +100,11 @@ class MainWindow(QMainWindow):
         # Telepített appba viszont nincs
 
         if IS_SOURCE_RUN and USES_INSTALLED_DATA:
-            title = "Retro Game Launcher (forráskód, telepített adatokkal)"
+            title = f"Retro Game Launcher (forráskód, a {DATA_PACKAGE} adataival)"
         elif IS_DEV_INSTANCE:
             title = "Retro Game Launcher (fejlesztői példány)"
         else:
-            title = "Retro Game Launcher"
+            title = APP_DISPLAY_NAME
 
         self.setWindowTitle(title)
         self.resize(1100, 720)
