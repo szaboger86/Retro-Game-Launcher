@@ -34,15 +34,22 @@ DRIVE_PREFIX = "C:/"
 
 
 def config_values_for(game: dict) -> dict:
-    """A játék saját config_values-a, hiányában a profiljáé (régebben felvett játékoknál)."""
+    """
+    A profil config_values-a, a játék saját értékeivel felülírva. A profilé az alap,
+    hogy egy profil-javítás (pl. új kulcs) a korábban felvett játékokra is érvényes legyen.
+    """
 
     settings = game.get("wine_settings") or {}
-    values = settings.get("config_values")
+    merged: dict[str, dict] = {}
 
-    if values is None and settings.get("profile"):
-        values = settings_for_profile(settings["profile"]).get("config_values")
+    if settings.get("profile"):
+        for path, values in (settings_for_profile(settings["profile"]).get("config_values") or {}).items():
+            merged[path] = dict(values)
 
-    return dict(values or {})
+    for path, values in (settings.get("config_values") or {}).items():
+        merged.setdefault(path, {}).update(values or {})
+
+    return merged
 
 
 def _target_path(prefix: Path, relative: str) -> Path | None:
