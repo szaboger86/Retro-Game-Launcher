@@ -27,5 +27,9 @@
         "sync": false
     },
     "git.enableStatusBarSync": false,
-    "git.autofetch": false
+    "git.autofetch": false,
+
+    "files.exclude": { "dev-data/wineprefixes": true },
+    "search.exclude": { "dev-data": true },
+    "files.watcherExclude": { "**/dev-data/**": true, "**/.venv/**": true }
 }
