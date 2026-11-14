@@ -6,7 +6,7 @@ A .deb build, az APT repo workflow, az AppStream metainfo,
 a Névjegy ablak és a dokumentációs verzió ebből az egy értékből dolgozik.
 """
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 
 # Az alkalmazás RDNS azonosítója: ez a .desktop fájl, az ikon és a metainfo neve is.
 # A csatornától függ (a preview csomagé ...RetroGameLauncher.Preview), lásd apps/channel.py.

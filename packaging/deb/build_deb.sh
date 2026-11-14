@@ -47,7 +47,7 @@ print(package_name('$CHANNEL'), app_id('$CHANNEL'))
 DISPLAY_NAME="$(python3 -c "from apps.channel import display_name; print(display_name('$CHANNEL'))")"
 
 # Csomagverzió: a stabilé az APP_VERSION, a preview-é ennél kisebbnek számító, időbélyeges
-# változat (pl. 0.3.0~preview202611141530), így minden új preview-build frissítésnek számít.
+# változat (pl. 0.4.0~preview202611141530), így minden új preview-build frissítésnek számít.
 BASE_VERSION="$(python3 -c 'from apps.version_info import APP_VERSION; print(APP_VERSION)')"
 
 if [ "$CHANNEL" = "preview" ]; then
