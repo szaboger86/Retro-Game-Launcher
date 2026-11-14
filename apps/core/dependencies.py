@@ -49,6 +49,8 @@ class Dependency:
     kind: str
     purpose: str
     group: str = GROUP_WINDOWS
+    # A fő csomag mellé telepítendő további csomagok (pl. a FluidSynth hangkészlete).
+    extra_packages: tuple[str, ...] = ()
     # Ha meg van adva, ez dönti el, hogy megvan-e (pl. nem futtatható fájl, hanem csomag).
     checker: Callable[[], str | None] | None = None
 
@@ -76,6 +78,16 @@ def _dpkg_installed(package: str) -> bool:
         return False
 
     return result.returncode == 0 and result.stdout.strip().endswith("installed")
+
+
+SOUNDFONT = Path("/usr/share/sounds/sf2/FluidR3_GM.sf2")
+
+
+def fluidsynth_support() -> str | None:
+    """A FluidSynth csak a General MIDI hangkészlettel együtt ad hangot."""
+
+    binary = find_binary("fluidsynth")
+    return binary if binary and SOUNDFONT.is_file() else None
 
 
 def i386_enabled() -> bool:
@@ -126,7 +138,8 @@ DEPENDENCIES: tuple[Dependency, ...] = (
     ),
     Dependency(
         "fluidsynth", "FluidSynth", "fluidsynth", "fluidsynth", OPTIONAL,
-        "MIDI-hang a DOS-os játékokhoz", GROUP_DOS,
+        "MIDI-hang a DOS-os játékokhoz (a hangkészlettel együtt)", GROUP_DOS,
+        checker=fluidsynth_support, extra_packages=("fluid-soundfont-gm",),
     ),
 )
 
@@ -172,7 +185,13 @@ def check(mode: str | None = None) -> list[tuple[Dependency, str | None]]:
 def missing_packages(
     kinds: tuple[str, ...] = (REQUIRED, RECOMMENDED), mode: str | None = None
 ) -> list[str]:
-    return [dep.package for dep, path in check(mode) if path is None and dep.kind in kinds]
+    packages: list[str] = []
+
+    for dep, path in check(mode):
+        if path is None and dep.kind in kinds:
+            packages.extend((dep.package, *dep.extra_packages))
+
+    return packages
 
 
 def can_install_with_apt() -> bool:

@@ -5,6 +5,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QCheckBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -243,6 +244,12 @@ class DependenciesPage(QWizardPage):
         self.status_label.setWordWrap(True)
         self.status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
 
+        # A "nem kötelező" programok (gamescope, FluidSynth) is kellenek a teljes élményhez,
+        # ezért alapból ezeket is telepíti; a jelölőnégyzettel kihagyhatók.
+        self.optional_check = QCheckBox("A nem kötelező programokat is telepítse")
+        self.optional_check.setChecked(True)
+        self.optional_check.toggled.connect(lambda _checked: self.refresh())
+
         self.install_button = QPushButton("Hiányzók telepítése...")
         self.install_button.clicked.connect(self._install_missing)
         self.copy_button = QPushButton("Parancs másolása")
@@ -264,6 +271,7 @@ class DependenciesPage(QWizardPage):
         layout = QVBoxLayout(self)
         layout.addWidget(self.table)
         layout.addWidget(self.status_label)
+        layout.addWidget(self.optional_check)
         layout.addLayout(buttons)
         layout.addWidget(self.output)
 
@@ -301,12 +309,16 @@ class DependenciesPage(QWizardPage):
         self.table.resizeRowsToContents()
         self.table.setMinimumHeight(min(260, 30 * (len(results) + 1) + 10))
 
-        packages = dependencies.missing_packages(mode=self._mode())
+        packages = self._missing()
         self.install_button.setEnabled(bool(packages) and dependencies.can_install_with_apt())
         self.copy_button.setEnabled(bool(packages))
 
         if not packages:
-            self.status_label.setText("Minden szükséges és ajánlott program megvan.")
+            self.status_label.setText(
+                "Minden szükséges program megvan."
+                if self.optional_check.isChecked()
+                else "Minden szükséges és ajánlott program megvan."
+            )
         elif dependencies.can_install_with_apt():
             self.status_label.setText(
                 "Hiányzik: " + ", ".join(packages) + "\nA telepítés rendszergazdai jelszót kér."
@@ -317,8 +329,16 @@ class DependenciesPage(QWizardPage):
                 + dependencies.manual_command(packages)
             )
 
+    def _kinds(self) -> tuple[str, ...]:
+        kinds = (dependencies.REQUIRED, dependencies.RECOMMENDED)
+
+        if self.optional_check.isChecked():
+            kinds += (dependencies.OPTIONAL,)
+
+        return kinds
+
     def _missing(self) -> list[str]:
-        return dependencies.missing_packages(mode=self._mode())
+        return dependencies.missing_packages(self._kinds(), mode=self._mode())
 
     def _copy_command(self) -> None:
         packages = self._missing()
