@@ -22,6 +22,20 @@ OPTIONAL = "optional"
 
 KIND_LABELS = {REQUIRED: "szükséges", RECOMMENDED: "ajánlott", OPTIONAL: "nem kötelező"}
 
+# Melyik játéktípushoz kell a program. Az első lépések varázslóban választott mód szerint
+# csak a szükségeseket mutatjuk és telepítjük.
+GROUP_DOS = "dos"
+GROUP_WINDOWS = "windows"
+
+MODE_DOS = "dos"                  # csak DOS-os játékok: DOSBox
+MODE_WINDOWS_DOS = "windows_dos"  # Windows- és DOS-os játékok: a teljes Wine + DOSBox
+MODES = (MODE_DOS, MODE_WINDOWS_DOS)
+
+MODE_GROUPS = {
+    MODE_DOS: (GROUP_DOS,),
+    MODE_WINDOWS_DOS: (GROUP_DOS, GROUP_WINDOWS),
+}
+
 # Debianon a játékok (pl. gamescope) gyakran a /usr/games alatt vannak, ami nincs a PATH-ban.
 EXTRA_PATHS = ("/usr/games", "/usr/local/games")
 
@@ -34,6 +48,7 @@ class Dependency:
     package: str
     kind: str
     purpose: str
+    group: str = GROUP_WINDOWS
     # Ha meg van adva, ez dönti el, hogy megvan-e (pl. nem futtatható fájl, hanem csomag).
     checker: Callable[[], str | None] | None = None
 
@@ -90,7 +105,7 @@ def wine32_support() -> str | None:
 
 
 DEPENDENCIES: tuple[Dependency, ...] = (
-    Dependency("dosbox", "DOSBox", "dosbox", "dosbox", REQUIRED, "DOS-os játékok futtatása"),
+    Dependency("dosbox", "DOSBox", "dosbox", "dosbox", REQUIRED, "DOS-os játékok futtatása", GROUP_DOS),
     Dependency(
         "wine", "Wine", "wine", "wine", RECOMMENDED,
         "Windows-os játékok (egyes profilok saját Wine-verziót használnak)",
@@ -109,7 +124,10 @@ DEPENDENCIES: tuple[Dependency, ...] = (
         "gamescope", "gamescope", "gamescope", "gamescope", OPTIONAL,
         "Kis felbontású játékok skálázása Waylanden",
     ),
-    Dependency("fluidsynth", "FluidSynth", "fluidsynth", "fluidsynth", OPTIONAL, "MIDI-hang a DOS-os játékokhoz"),
+    Dependency(
+        "fluidsynth", "FluidSynth", "fluidsynth", "fluidsynth", OPTIONAL,
+        "MIDI-hang a DOS-os játékokhoz", GROUP_DOS,
+    ),
 )
 
 
@@ -135,14 +153,26 @@ def _locate(dependency: Dependency) -> str | None:
     return find_binary(dependency.binary)
 
 
-def check() -> list[tuple[Dependency, str | None]]:
+def dependencies_for(mode: str | None = None) -> tuple[Dependency, ...]:
+    """A választott módhoz tartozó függőségek (mód nélkül mind)."""
+
+    if mode is None:
+        return DEPENDENCIES
+
+    groups = MODE_GROUPS.get(mode, MODE_GROUPS[MODE_WINDOWS_DOS])
+    return tuple(dependency for dependency in DEPENDENCIES if dependency.group in groups)
+
+
+def check(mode: str | None = None) -> list[tuple[Dependency, str | None]]:
     """(függőség, megtalált útvonal vagy None) párok."""
 
-    return [(dependency, _locate(dependency)) for dependency in DEPENDENCIES]
+    return [(dependency, _locate(dependency)) for dependency in dependencies_for(mode)]
 
 
-def missing_packages(kinds: tuple[str, ...] = (REQUIRED, RECOMMENDED)) -> list[str]:
-    return [dep.package for dep, path in check() if path is None and dep.kind in kinds]
+def missing_packages(
+    kinds: tuple[str, ...] = (REQUIRED, RECOMMENDED), mode: str | None = None
+) -> list[str]:
+    return [dep.package for dep, path in check(mode) if path is None and dep.kind in kinds]
 
 
 def can_install_with_apt() -> bool:

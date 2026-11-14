@@ -4,12 +4,14 @@ from PySide6.QtCore import QPointF, QProcess, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QRadioButton,
     QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
@@ -154,6 +156,71 @@ class WelcomePage(QWizardPage):
         layout.addStretch(1)
 
 
+PAGE_WELCOME, PAGE_CHOICE, PAGE_DEPENDENCIES, PAGE_RUNNERS, PAGE_DONE = range(5)
+
+
+class ChoicePage(QWizardPage):
+    """
+    Mire van szükséged? Ettől függ, mit telepít a varázsló: csak a DOSBox-ot,
+    vagy a teljes Wine-t is. Magától nem választ, a felhasználónak kell döntenie.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTitle("Mire van szükséged?")
+        self.setSubTitle("Csak az kerül fel, ami a választott játékokhoz kell.")
+
+        self.dos_button = QRadioButton("Csak DOS-os játékok")
+        dos_text = QLabel("Telepítendő: DOSBox. Kicsi, gyorsan feltelepül.")
+        self.windows_button = QRadioButton("Windows- és DOS-os játékok")
+        windows_text = QLabel(
+            "Telepítendő: DOSBox és a teljes Wine (a 32 bites részével együtt), winetricks, "
+            "fuseiso az ISO-khoz. Több száz MB; később is bármikor feltelepíthető."
+        )
+
+        for label in (dos_text, windows_text):
+            label.setWordWrap(True)
+            label.setContentsMargins(26, 0, 0, 0)
+
+        self.group = QButtonGroup(self)
+        self.group.addButton(self.dos_button)
+        self.group.addButton(self.windows_button)
+        self.group.buttonToggled.connect(lambda *_args: self.completeChanged.emit())
+
+        saved = load_settings().get("game_support")
+
+        if saved == dependencies.MODE_DOS:
+            self.dos_button.setChecked(True)
+        elif saved == dependencies.MODE_WINDOWS_DOS:
+            self.windows_button.setChecked(True)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.dos_button)
+        layout.addWidget(dos_text)
+        layout.addSpacing(12)
+        layout.addWidget(self.windows_button)
+        layout.addWidget(windows_text)
+        layout.addStretch(1)
+
+    def mode(self) -> str | None:
+        if self.dos_button.isChecked():
+            return dependencies.MODE_DOS
+
+        if self.windows_button.isChecked():
+            return dependencies.MODE_WINDOWS_DOS
+
+        return None
+
+    def isComplete(self) -> bool:
+        return self.mode() is not None
+
+    def validatePage(self) -> bool:
+        settings = load_settings()
+        settings["game_support"] = self.mode()
+        save_settings(settings)
+        return True
+
+
 class DependenciesPage(QWizardPage):
     def __init__(self) -> None:
         super().__init__()
@@ -206,8 +273,12 @@ class DependenciesPage(QWizardPage):
     def initializePage(self) -> None:
         self.refresh()
 
+    def _mode(self) -> str | None:
+        wizard = self.wizard()
+        return wizard.mode() if isinstance(wizard, FirstRunWizard) else None
+
     def refresh(self) -> None:
-        results = dependencies.check()
+        results = dependencies.check(self._mode())
         self.table.setRowCount(len(results))
 
         for row, (dependency, path) in enumerate(results):
@@ -230,7 +301,7 @@ class DependenciesPage(QWizardPage):
         self.table.resizeRowsToContents()
         self.table.setMinimumHeight(min(260, 30 * (len(results) + 1) + 10))
 
-        packages = dependencies.missing_packages()
+        packages = dependencies.missing_packages(mode=self._mode())
         self.install_button.setEnabled(bool(packages) and dependencies.can_install_with_apt())
         self.copy_button.setEnabled(bool(packages))
 
@@ -247,7 +318,7 @@ class DependenciesPage(QWizardPage):
             )
 
     def _missing(self) -> list[str]:
-        return dependencies.missing_packages()
+        return dependencies.missing_packages(mode=self._mode())
 
     def _copy_command(self) -> None:
         packages = self._missing()
@@ -397,16 +468,29 @@ class FirstRunWizard(QWizard):
         self.setOption(QWizard.NoBackButtonOnStartPage, True)
         self.setMinimumSize(760, 560)
 
-        self.addPage(WelcomePage())
+        self.choice_page = ChoicePage()
         self.dependencies_page = DependenciesPage()
-        self.addPage(self.dependencies_page)
-        self.addPage(RunnersPage())
-        self.addPage(DonePage())
+
+        self.setPage(PAGE_WELCOME, WelcomePage())
+        self.setPage(PAGE_CHOICE, self.choice_page)
+        self.setPage(PAGE_DEPENDENCIES, self.dependencies_page)
+        self.setPage(PAGE_RUNNERS, RunnersPage())
+        self.setPage(PAGE_DONE, DonePage())
 
         self.setButtonText(QWizard.NextButton, "Tovább >")
         self.setButtonText(QWizard.BackButton, "< Vissza")
         self.setButtonText(QWizard.FinishButton, "Befejezés")
         self.setButtonText(QWizard.CancelButton, "Mégse")
+
+    def mode(self) -> str | None:
+        return self.choice_page.mode()
+
+    def nextId(self) -> int:
+        # Csak DOS-os játékokhoz nem kell Wine-verzió: a Wine-oldal kimarad.
+        if self.currentId() == PAGE_DEPENDENCIES and self.mode() == dependencies.MODE_DOS:
+            return PAGE_DONE
+
+        return super().nextId()
 
 
 def mark_first_run_done() -> None:
