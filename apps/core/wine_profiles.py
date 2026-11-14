@@ -38,6 +38,7 @@ Támogatott kulcsok (mind elhagyható):
 from __future__ import annotations
 
 import copy
+import re
 
 
 DEFAULT_PROFILE_ID = "default"
@@ -145,9 +146,12 @@ def suggest_profile(*texts: str) -> str:
     """A játék nevéből / fájlnevéből tippel profilt; nincs találat esetén az alapértelmezett."""
 
     haystack = " ".join(texts).lower()
+    # Szóközök, kötőjelek nélkül is: a "HarryPotter1.exe" is illeszkedjen a "harry potter"-re.
+    compact = re.sub(r"[^0-9a-záéíóöőúüű]", "", haystack)
 
     for profile_id, profile in PROFILES.items():
-        if any(keyword in haystack for keyword in profile["match"]):
-            return profile_id
+        for keyword in profile["match"]:
+            if keyword in haystack or re.sub(r"[^0-9a-záéíóöőúüű]", "", keyword) in compact:
+                return profile_id
 
     return DEFAULT_PROFILE_ID
