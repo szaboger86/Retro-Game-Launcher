@@ -15,12 +15,38 @@ from __future__ import annotations
 
 import re
 import sys
+import time
+from datetime import datetime
 
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
 def repeat_note(count: int) -> str:
     return f"[az előző sor {count}× ismétlődött]\n"
+
+
+def format_duration(seconds: float) -> str:
+    seconds = int(round(seconds))
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+
+    if hours:
+        return f"{hours} óra {minutes} perc {secs} mp"
+
+    if minutes:
+        return f"{minutes} perc {secs} mp"
+
+    return f"{secs} mp"
+
+
+def closing_line(started: float) -> str:
+    """
+    A záró sor, amikor a játék kimenete lezárul. A Wine-nál ez néhány másodperccel
+    a kilépés után van, mert a wineserver még rövid ideig nyitva tartja a kimenetet.
+    """
+
+    now = datetime.now().strftime("%H:%M:%S")
+    return f"# {now} – a játék kilépett (futásidő: {format_duration(time.monotonic() - started)})\n"
 
 
 def filter_stream(source, target) -> None:
@@ -52,8 +78,11 @@ def main(argv: list[str]) -> int:
         print("Használat: log_filter.py <naplófájl>", file=sys.stderr)
         return 2
 
+    started = time.monotonic()
+
     with open(argv[1], "a", encoding="utf-8") as target:
         filter_stream(sys.stdin.buffer, target)
+        target.write(closing_line(started))
 
     return 0
 
