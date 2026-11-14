@@ -78,6 +78,9 @@ PROFILES: dict[str, dict] = {
             "resolution": "1024x768",
             "fullscreen": True,
             "gamescope": True,
+            # 32 bites játékok (2001-2007): 64 bites prefixben a winetricks d3dx9-telepítése
+            # a syswow64 alatti regedit.exe-n múlik, ami gyakrabban akad el.
+            "arch": "win32",
             "winetricks": _D3DX9_ALL,
             "registry": [
                 {
