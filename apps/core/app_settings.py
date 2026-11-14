@@ -26,6 +26,9 @@ DEFAULT_SETTINGS = {
     "first_run_done": False,  # az első indítási varázsló már lefutott-e
     # Az első lépések varázslóban választott játéktípus: "dos" vagy "windows_dos" (None: még nem választott).
     "game_support": None,
+    # A launcher naplójának törlése: "manual" (csak kézzel), "weekly" vagy "monthly".
+    "log_cleanup": "manual",
+    "log_cleared_at": None,  # az utolsó törlés ideje (ISO), ettől számít az időköz
 }
 
 
@@ -42,6 +45,9 @@ def load_settings() -> dict:
 
     if settings.get("view_mode") not in (VIEW_GRID, VIEW_LIST):
         settings["view_mode"] = DEFAULT_SETTINGS["view_mode"]
+
+    if settings.get("log_cleanup") not in ("manual", "weekly", "monthly"):
+        settings["log_cleanup"] = DEFAULT_SETTINGS["log_cleanup"]
 
     if settings.get("theme") not in THEMES:
         settings["theme"] = DEFAULT_SETTINGS["theme"]

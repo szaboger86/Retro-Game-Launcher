@@ -36,7 +36,8 @@ A szöveg Markdown formátumú (pl. `# Cím`, `**félkövér**`, `- lista`).
 
 - Játék felvétele: *Új játék* gomb a főablakban.
 - Egy játék beállításai: jobb gomb a játékon, majd *Tulajdonságok*.
-- A Wine-os játékok kimenete a `wine-game.log` fájlba kerül az adatmappában.
+- A játékok telepítési és indítási naplói a játék *Tulajdonságok* ablakában, a *Naplók*
+  fülön vannak (játékonként kikapcsolhatók). A launcher saját naplója: *Súgó > Napló megnyitása*.
 """,
     "dosbox-teljes-kepernyo-es-kilepes": """# DOSBox: teljes képernyő és kilépés
 
@@ -54,8 +55,8 @@ A teljes képernyő alapértelmezett bekapcsolásához a DOSBox konfigurációj�
     "wine-jatekok": """# Wine-játékok: gyakori tudnivalók
 
 - Minden játék saját Wine-prefixet kap az adatmappa `wineprefixes/` könyvtárában.
-- Ha a játék egy másodperc után kilép, nézd meg a `wine-game.log` fájlt és a játék saját
-  naplóját (pl. `Game.log` a játék mappájában).
+- Ha a játék egy másodperc után kilép, nézd meg a legutóbbi indítás naplóját
+  (*Tulajdonságok > Naplók*) és a játék saját naplóját (pl. `Game.log` a játék mappájában).
 - Waylandon az egér elcsúszhat, ha a játék nem a kijelző natív felbontásában fut.
 - Az Esync/Fsync kikapcsolása (Tulajdonságok, Wine fül) egyes játékoknál kritikus.
 - A játék mappáját a *Tulajdonságok* ablak **Mappa tallózása** gombja nyitja meg.

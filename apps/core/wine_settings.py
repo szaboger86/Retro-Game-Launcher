@@ -279,15 +279,15 @@ def apply_wine_settings(
     if code is None:
         raise WineSetupError(
             "A Wine-prefix létrehozása időtúllépés miatt megszakadt (wineboot, 120 mp). "
-            "A részletek a wine-setup.log fájlban vannak."
+            "A részletek a játék Tulajdonságok ablakában, a Naplók fülön vannak."
         )
 
     if code != 0 or not (prefix / "system.reg").exists():
         logger.warning("A wineboot hibával állt le (kód: %s), a prefix nem jött létre: %s", code, prefix)
         raise WineSetupError(
             f"A Wine-prefix nem jött létre (a wineboot kilépési kódja: {code}).\n\n"
-            "A részletek a wine-setup.log fájlban vannak "
-            "(Telepítés közben: Részletek megjelenítése)."
+            "A részletek a játék Tulajdonságok ablakában, a Naplók fülön vannak "
+            "(telepítés közben: Részletek megjelenítése)."
         )
 
     say("Windows-verzió beállítása...")

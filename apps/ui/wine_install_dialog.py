@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QThread, QTimer, Signal
@@ -24,7 +25,7 @@ from apps.core.iso_mount import (
     mount_iso,
     mount_point_for,
 )
-from apps.core.game_store import APP_DATA_DIR
+from apps.core.game_logs import KIND_INSTALL, new_log_path
 from apps.core.logger import get_logger
 from apps.core.wine_game_finder import snapshot_exe_files
 from apps.core.wine_settings import (
@@ -176,7 +177,8 @@ class WineInstallDialog(QDialog):
         # Igaz, ha a Wine-prefix nem jött létre (a hiba nem csak részleges).
         self.fatal = False
         self._elapsed = 0
-        self._log_file = APP_DATA_DIR / "wine-setup.log"
+        # A játék saját, időbélyeges telepítési naplója (None, ha a naplózás ki van kapcsolva).
+        self._log_file: Path | None = new_log_path(game, KIND_INSTALL)
 
         self._label = QLabel("Indítás...")
         self._label.setWordWrap(True)
@@ -213,11 +215,13 @@ class WineInstallDialog(QDialog):
         layout.addWidget(self._log_view, 1)
         layout.addLayout(buttons)
 
-        try:
-            APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
-            self._log_file.write_text("", encoding="utf-8")
-        except OSError:
-            pass
+        if self._log_file is not None:
+            title = "Telepítés" if installer_path else "Wine előkészítése"
+            self._write_log_line(
+                f"# {game.get('name', '')} - {title}, "
+                f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                + (f"\n# Telepítő: {installer_path}" if installer_path else "")
+            )
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
@@ -225,7 +229,9 @@ class WineInstallDialog(QDialog):
 
         self._worker = _WineWorker(game, installer_path, self)
         self._worker.status.connect(self._label.setText)
-        self._worker.status.connect(lambda text: self._append_log(f"# {text}"))
+        self._worker.status.connect(
+            lambda text: self._append_log(f"# [{datetime.now().strftime('%H:%M:%S')}] {text}")
+        )
         self._worker.log.connect(self._append_log)
         self._worker.prepare_failed.connect(self._on_error)
         self._worker.setup_fatal.connect(self._on_fatal)
@@ -253,6 +259,11 @@ class WineInstallDialog(QDialog):
     def _append_log(self, line: str) -> None:
         self._log_view.appendPlainText(line)
         self._log_view.moveCursor(QTextCursor.MoveOperation.End)
+        self._write_log_line(line)
+
+    def _write_log_line(self, line: str) -> None:
+        if self._log_file is None:
+            return
 
         try:
             with self._log_file.open("a", encoding="utf-8") as handle:
