@@ -122,12 +122,15 @@ PROFILES: dict[str, dict] = {
             # A DXVK nélkül a játék a Wine OpenGL-es wined3d-jén futna.
             "winetricks": ["vcrun2005", "vcrun2013", "dxvk"],
             "files": {"dxvk.conf": "d3d9.maxAvailableMemory = 8192\n"},
-            # Waylandon csak a kijelző natív felbontásán jó helyen az egér (a Crysis első
-            # indításkor 1024x768-at írna); minden indítás előtt beíródik.
+            # Waylandon csak a kijelző natív felbontásán jó helyen az egér; minden indítás
+            # előtt beíródik. A g_startFirstTime = 0 nélkül a Crysis az első indításkor
+            # lefuttatja a hardverfelismerését, és a teljes game.cfg-t a gyári értékekkel
+            # (1024x768) írja újra; így a grafikai beállítások a menüben állíthatók.
             "config_values": {
                 "Documents/My Games/Crysis/game.cfg": {
                     "r_Width": "{screen_width}",
                     "r_Height": "{screen_height}",
+                    "g_startFirstTime": "0",
                 },
             },
             # A felbontás (game.cfg) és a játékosprofilok; a mentések (SaveGames) nagyok, kimaradnak.
