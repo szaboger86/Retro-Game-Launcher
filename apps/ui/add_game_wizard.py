@@ -10,7 +10,9 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QLabel,
+    QHBoxLayout,
     QLineEdit,
+    QListWidget,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -166,6 +168,9 @@ class GameDataPage(QWizardPage):
         self.form.addRow("Leírás:", self.description_edit)
         self.form.addRow(self.executable_label, executable_row)
         self.form.addRow(self.disc_exe_label, self.disc_exe_edit)
+        self.extra_discs_label = QLabel("További lemezek:")
+        self.extra_discs_row = self._build_extra_discs_row()
+        self.form.addRow(self.extra_discs_label, self.extra_discs_row)
         self.form.addRow("Ikonfájl:", icon_row)
         self.form.addRow(self.runner_label, self.runner_combo)
         self.form.addRow("", self.hint_label)
@@ -207,6 +212,61 @@ class GameDataPage(QWizardPage):
         self.runner_combo.setVisible(is_standalone)
         self.disc_exe_label.setVisible(kind == "cd")
         self.disc_exe_edit.setVisible(kind == "cd")
+        self.extra_discs_label.setVisible(kind == "installer")
+        self.extra_discs_row.setVisible(kind == "installer")
+
+    # --- több lemezes telepítő -------------------------------------------
+
+    def _build_extra_discs_row(self) -> QWidget:
+        self.extra_discs_list = QListWidget()
+        self.extra_discs_list.setMaximumHeight(84)
+        self.extra_discs_list.setToolTip(
+            "Több lemezes telepítőnél (CD2, CD3 / DVD2 ...) add meg a többi lemez ISO-ját "
+            "sorrendben. Telepítés közben a telepítési ablakban lehet közöttük váltani."
+        )
+
+        add_button = QPushButton("Lemez hozzáadása…")
+        add_button.clicked.connect(self._add_extra_discs)
+
+        remove_button = QPushButton("Eltávolítás")
+        remove_button.clicked.connect(self._remove_extra_disc)
+
+        buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.addWidget(add_button)
+        buttons.addWidget(remove_button)
+        buttons.addStretch(1)
+
+        row = QWidget()
+        layout = QVBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.extra_discs_list)
+        layout.addLayout(buttons)
+        return row
+
+    def _add_extra_discs(self) -> None:
+        main_iso = self.executable_edit.text().strip()
+        start_dir = str(Path(main_iso).parent) if main_iso else str(Path.home())
+
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "További lemezek kiválasztása", start_dir, "Lemezképek (*.iso);;Minden fájl (*)"
+        )
+
+        # Egyszerre kijelölt fájlok név szerint (CD2, CD3 ...) kerülnek a végére.
+        for path in sorted(paths, key=str.casefold):
+            self.extra_discs_list.addItem(path)
+
+    def _remove_extra_disc(self) -> None:
+        for item in self.extra_discs_list.selectedItems() or [self.extra_discs_list.currentItem()]:
+            if item is not None:
+                self.extra_discs_list.takeItem(self.extra_discs_list.row(item))
+
+    def extra_discs(self) -> list[str]:
+        return [
+            self.extra_discs_list.item(row).text().strip()
+            for row in range(self.extra_discs_list.count())
+            if self.extra_discs_list.item(row).text().strip()
+        ]
 
     def runner(self) -> str:
         kind = self.kind()
@@ -322,6 +382,20 @@ class GameDataPage(QWizardPage):
                     "Hiányzó indítófájl",
                     "Add meg, melyik fájl indítsa a játékot a lemezen (pl. DCCD002.exe).",
                 )
+
+        if kind == "installer" and self.extra_discs():
+            if not is_iso:
+                return warn(
+                    "További lemezek",
+                    "További lemezek csak akkor adhatók meg, ha a telepítő is lemezkép (.iso).",
+                )
+
+            for disc in self.extra_discs():
+                if not Path(disc).is_file():
+                    return warn("Nem található lemez", f"A lemezkép nem található:\n\n{disc}")
+
+                if disc == path:
+                    return warn("Ismétlődő lemez", "Az 1. lemez nem szerepelhet a további lemezek között.")
 
         if kind in ("standalone", "dosbox") and is_iso:
             return warn(
@@ -490,6 +564,10 @@ class AddGameWizard(QWizard):
                 # Az ISO útvonalát külön is eltároljuk, hogy a játék később
                 # (lemezellenőrzéshez) újra felcsatolható legyen.
                 game_data["iso_path"] = path
+                extra = page.extra_discs()
+
+                if extra:
+                    game_data["iso_paths"] = [path, *extra]
 
         if kind == "cd":
             relative = page.disc_exe_edit.text().strip().lstrip("/")

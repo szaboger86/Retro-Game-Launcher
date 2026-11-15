@@ -37,6 +37,52 @@ def mount_point_for(slug: str) -> Path:
     return MOUNTS_DIR / slug
 
 
+# --- több lemezes játékok -------------------------------------------------
+#
+# A lemezek listája a játék "iso_paths" kulcsában van (1. lemez elöl); az
+# "iso_path" a kompatibilitás miatt továbbra is az 1. lemez. Minden lemez a saját
+# mappájába csatolódik fel, és lemezcserénél csak az R: meghajtó mutat át a másik
+# lemezre: így a futó telepítő nyitott fájljai nem akadályozzák a cserét, és
+# oda-vissza is lehet váltani (CD1 -> CD2 -> CD1).
+
+
+def game_discs(game: dict) -> list[str]:
+    """A játék lemezei sorrendben (egylemezes játéknál egyelemű lista, ISO nélkül üres)."""
+
+    discs = [str(path).strip() for path in game.get("iso_paths") or [] if str(path).strip()]
+
+    if not discs and str(game.get("iso_path", "") or "").strip():
+        discs = [str(game["iso_path"]).strip()]
+
+    return discs
+
+
+def disc_mount_point(slug: str, index: int) -> Path:
+    """Az index. lemez (0-tól) felcsatolási mappája; az 1. lemezé a régi, megszokott hely."""
+
+    return mount_point_for(slug if index == 0 else f"{slug}--cd{index + 1}")
+
+
+def all_disc_mount_points(slug: str, count: int) -> list[Path]:
+    return [disc_mount_point(slug, index) for index in range(max(count, 1))]
+
+
+def disc_label(iso_path: str, index: int) -> str:
+    return f"{index + 1}. lemez – {Path(iso_path).name}"
+
+
+def insert_disc(iso_path: str | Path, slug: str, index: int, prefix: Path) -> Path:
+    """
+    "Behelyezi" a lemezt: felcsatolja (ha még nincs) a saját mappájába, és a
+    prefix R: meghajtóját rá irányítja. Visszaadja a felcsatolt mappát.
+    """
+
+    mounted = mount_iso(iso_path, disc_mount_point(slug, index))
+    link_cdrom_drive(prefix, mounted)
+    logger.info("Lemezcsere: %s -> %s", disc_label(str(iso_path), index), mounted)
+    return mounted
+
+
 def mount_iso(iso_path: str | Path, mount_point: Path) -> Path:
     """
     Felcsatolja az ISO-t, és visszaadja azt a mappát, ahol a tartalma látszik.

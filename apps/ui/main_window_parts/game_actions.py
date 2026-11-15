@@ -58,7 +58,14 @@ from apps.core.logger import get_logger
 from apps.core.wine_game_finder import find_uninstaller
 
 
-from apps.core.iso_mount import link_cdrom_drive, mount_iso, mount_point_for, unmount_iso
+from apps.core.iso_mount import (
+    all_disc_mount_points,
+    game_discs,
+    link_cdrom_drive,
+    mount_iso,
+    mount_point_for,
+    unmount_iso,
+)
 from apps.core.wine_settings import (
     WINE_PREFIXES_DIR,
     game_slug,
@@ -589,10 +596,12 @@ def remove_wine_data(window, game):
     except (OSError, subprocess.TimeoutExpired):
         pass
 
-    mount_dir = mount_point_for(game_slug(game))
-    unmount_iso(mount_dir)
+    mount_dirs = all_disc_mount_points(game_slug(game), len(game_discs(game)))
 
-    for target in (prefix, mount_dir):
+    for mount_dir in mount_dirs:
+        unmount_iso(mount_dir)
+
+    for target in (prefix, *mount_dirs):
         try:
             if target.is_dir() and not os.path.ismount(target):
                 shutil.rmtree(target)
@@ -975,6 +984,11 @@ def _offer_reinstall(window, game) -> bool:
         if chosen.lower().endswith(".iso"):
             # Lemezellenőrzéshez a játék később újra felcsatolhatja.
             game["iso_path"] = chosen
+            discs = game_discs(game)
+
+            # Több lemeznél az új választás lesz az 1. lemez, a többi marad.
+            if game.get("iso_paths") and chosen not in discs:
+                game["iso_paths"] = [chosen, *game["iso_paths"][1:]]
 
     run_wine_installer_and_find_game(window, game, installer)
 

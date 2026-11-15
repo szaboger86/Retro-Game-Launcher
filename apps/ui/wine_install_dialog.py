@@ -4,10 +4,14 @@ import subprocess
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtCore import QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QFont, QTextCursor
 from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
     QDialog,
+    QGroupBox,
+    QMessageBox,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
@@ -19,10 +23,13 @@ from PySide6.QtWidgets import (
 
 from apps.core.iso_mount import (
     IsoMountError,
+    disc_label,
+    disc_mount_point,
     find_installer,
+    game_discs,
+    insert_disc,
     link_cdrom_drive,
     mount_iso,
-    mount_point_for,
 )
 from apps.core.game_store import APP_DATA_DIR
 from apps.core.logger import get_logger
@@ -48,6 +55,7 @@ class _WineWorker(QThread):
     status = Signal(str)
     log = Signal(str)
     prepare_failed = Signal(str)
+    installer_started = Signal()
 
     def __init__(self, game: dict, installer_path: str | None, parent=None) -> None:
         super().__init__(parent)
@@ -61,7 +69,7 @@ class _WineWorker(QThread):
         self.cancelled_result = False
 
     def _mount_iso_and_find_installer(self, iso_path: str) -> str | None:
-        mount_dir = mount_iso(iso_path, mount_point_for(game_slug(self._game)))
+        mount_dir = mount_iso(iso_path, disc_mount_point(game_slug(self._game), 0))
         prefix = wine_prefix_path(self._game)
 
         link_cdrom_drive(prefix, mount_dir)
@@ -131,6 +139,7 @@ class _WineWorker(QThread):
             self.prepare_failed.emit(str(error))
             return
 
+        self.installer_started.emit()
         self.status.emit(
             "A telepítő fut a Wine-ablakban. Fejezd be a telepítést, "
             "ez az ablak utána magától bezárul."
@@ -191,6 +200,10 @@ class WineInstallDialog(QDialog):
         self._cancel_button = QPushButton("Megszakítás")
         self._cancel_button.clicked.connect(self._cancel)
 
+        self._game = game
+        self._discs = game_discs(game) if installer_path else []
+        self._disc_box = self._build_disc_box() if len(self._discs) > 1 else None
+
         buttons = QHBoxLayout()
         buttons.addWidget(self._details_button)
         buttons.addStretch(1)
@@ -200,6 +213,10 @@ class WineInstallDialog(QDialog):
         layout.addWidget(self._label)
         layout.addWidget(bar)
         layout.addWidget(self._elapsed_label)
+
+        if self._disc_box is not None:
+            layout.addWidget(self._disc_box)
+
         layout.addWidget(self._log_view, 1)
         layout.addLayout(buttons)
 
@@ -219,6 +236,84 @@ class WineInstallDialog(QDialog):
         self._worker.log.connect(self._append_log)
         self._worker.prepare_failed.connect(self._on_error)
         self._worker.finished.connect(self._on_finished)
+        self._worker.installer_started.connect(self._enable_disc_swap)
+
+    # --- lemezcsere (több lemezes telepítő) -------------------------------
+
+    def _build_disc_box(self) -> QGroupBox:
+        box = QGroupBox("Lemezcsere")
+
+        self._disc_status = QLabel()
+        self._disc_status.setWordWrap(True)
+
+        self._disc_combo = QComboBox()
+
+        for index, iso_path in enumerate(self._discs):
+            self._disc_combo.addItem(disc_label(iso_path, index), index)
+
+        self._disc_button = QPushButton("Lemez behelyezése")
+        self._disc_button.clicked.connect(self._swap_disc)
+
+        hint = QLabel(
+            "Ha a telepítő a következő lemezt kéri, válaszd ki itt, kattints a "
+            "„Lemez behelyezése” gombra, majd a telepítő ablakában az OK / Tovább gombra."
+        )
+        hint.setWordWrap(True)
+
+        row = QHBoxLayout()
+        row.addWidget(self._disc_combo, 1)
+        row.addWidget(self._disc_button)
+
+        layout = QVBoxLayout(box)
+        layout.addWidget(self._disc_status)
+        layout.addLayout(row)
+        layout.addWidget(hint)
+
+        self._current_disc = 0
+        self._update_disc_status()
+        self._disc_combo.setEnabled(False)
+        self._disc_button.setEnabled(False)
+        return box
+
+    def _enable_disc_swap(self) -> None:
+        if self._disc_box is None:
+            return
+
+        self._disc_combo.setEnabled(True)
+        self._disc_button.setEnabled(True)
+        # Kényelmi előválasztás: a következő lemez.
+        self._disc_combo.setCurrentIndex(min(1, self._disc_combo.count() - 1))
+
+    def _update_disc_status(self) -> None:
+        self._disc_status.setText(
+            "A meghajtóban (R:): " + disc_label(self._discs[self._current_disc], self._current_disc)
+        )
+
+    def _swap_disc(self) -> None:
+        index = int(self._disc_combo.currentData())
+
+        if index == self._current_disc:
+            return
+
+        iso_path = self._discs[index]
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+
+        try:
+            insert_disc(iso_path, game_slug(self._game), index, wine_prefix_path(self._game))
+        except (IsoMountError, OSError, subprocess.SubprocessError) as error:
+            QApplication.restoreOverrideCursor()
+            logger.warning("A lemezcsere nem sikerült: %s", error)
+            self._append_log(f"# A lemezcsere nem sikerült: {error}")
+            QMessageBox.warning(self, "Lemezcsere", f"A lemez behelyezése nem sikerült:\n\n{error}")
+            return
+
+        QApplication.restoreOverrideCursor()
+        self._current_disc = index
+        self._update_disc_status()
+        self._append_log(f"# Lemezcsere: {disc_label(iso_path, index)}")
+
+        if index + 1 < self._disc_combo.count():
+            self._disc_combo.setCurrentIndex(index + 1)
 
     def exec(self) -> int:
         self._worker.start()
@@ -259,6 +354,15 @@ class WineInstallDialog(QDialog):
 
     def _on_finished(self) -> None:
         self._timer.stop()
+
+        # A telepítés után az 1. lemez legyen a meghajtóban: a lemezellenőrzések
+        # többnyire azt keresik.
+        if self._disc_box is not None and self._current_disc != 0:
+            try:
+                insert_disc(self._discs[0], game_slug(self._game), 0, wine_prefix_path(self._game))
+            except (IsoMountError, OSError, subprocess.SubprocessError) as error:
+                logger.warning("Az 1. lemez visszahelyezése nem sikerült: %s", error)
+
         self.accept()
 
     def _cancel(self) -> None:
