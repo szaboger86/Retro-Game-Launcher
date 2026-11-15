@@ -131,7 +131,8 @@ sed -e "s|<id>${TEMPLATE_ID}</id>|<id>${APP_ID}</id>|" \
     > "${BUILD_DIR}/usr/share/metainfo/${APP_ID}.metainfo.xml"
 
 # MEGJEGYZÉS: a csomag tudatosan NEM tartalmaz APT szoftverforrást és kulcsot
-# (/etc/apt/sources.list.d, /usr/share/keyrings): a telepítés helyi .deb-ből történik.
+# (/etc/apt/sources.list.d, /usr/share/keyrings), és nem függ GitHubtól sem:
+# a telepítés helyi .deb-ből történik.
 #   sudo apt install ./build/retro-game-launcher.deb
 #   sudo apt install ./build/retro-game-launcher-preview.deb
 

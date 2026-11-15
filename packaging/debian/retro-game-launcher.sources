@@ -1,6 +1,0 @@
-Types: deb
-URIs: https://szabogergely26.github.io/Retro-Game-Launcher/
-Suites: stable
-Components: main
-Architectures: amd64
-Signed-By: /usr/share/keyrings/retro-game-launcher-archive-keyring.gpg
