@@ -5,12 +5,10 @@ Az alkalmazás belépési pontja.
 Ez a fájl csak elindítja a PySide6 alkalmazást és megnyitja a főablakot.
 
 Megjegyzés:
-A Debian csomag verziója jelenleg még kézzel van kezelve a GitHub Actions
-workflow fájlokban.
+A Debian csomag verziója jelenleg még kézzel van kezelve.
 
 Frissítéskor ellenőrizendő:
-- .github/workflows/build-deb.yml
-- .github/workflows/publish-apt-repo.yml
+- packaging/deb/build_deb.sh
 - packaging/debian/control.template, ha később kézzel is módosítjuk
 
 """

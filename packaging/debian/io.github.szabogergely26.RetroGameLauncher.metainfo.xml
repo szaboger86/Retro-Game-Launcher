@@ -19,8 +19,6 @@
   <categories>
     <category>Game</category>
   </categories>
-  <url type="homepage">https://github.com/szabogergely26/Retro-Game-Launcher</url>
-  <url type="bugtracker">https://github.com/szabogergely26/Retro-Game-Launcher/issues</url>
   <developer id="io.github.szabogergely26">
     <name>Gergely Szabó</name>
   </developer>
