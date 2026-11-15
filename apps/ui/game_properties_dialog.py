@@ -31,6 +31,7 @@ from apps.core.wine_game_finder import find_game_candidates
 from apps.core.wine_settings import game_slug, wine_env_for_game, wine_prefix_path
 from apps.ui.crack_dialog import CrackCopyDialog
 from apps.ui.game_exe_picker import choose_game_exe
+from apps.ui.game_saves_tab import GameSavesTab
 from apps.ui.icon_browser_dialog import IconBrowserDialog
 from apps.ui.wine_settings_editor import WineSettingsEditor
 
@@ -204,6 +205,12 @@ class GamePropertiesDialog(QDialog):
             self.winecfg_button = QPushButton("Wine-konfiguráció megnyitása (winecfg)")
             self.winecfg_button.clicked.connect(self._open_winecfg)
 
+        # Mentések fül: a még nem mentett indítófájllal számol (nem Wine-os játéknál
+        # a relatív helyek ehhez viszonyítanak).
+        self.saves_tab = GameSavesTab(
+            lambda: dict(self._original_game, executable_path=self.executable_edit.text().strip())
+        )
+
         self._update_icon_preview()
         self._build_ui()
         self._fit_to_content()
@@ -232,6 +239,8 @@ class GamePropertiesDialog(QDialog):
 
         if self._is_wine:
             tabs.addTab(self._build_wine_tab(), "Wine")
+
+        tabs.addTab(self.saves_tab, "Mentések")
 
         cancel_button = QPushButton("Mégse")
         cancel_button.clicked.connect(self.reject)
@@ -357,6 +366,8 @@ class GamePropertiesDialog(QDialog):
 
         if self.wine_editor is not None:
             updated_game["wine_settings"] = self.wine_editor.settings()
+
+        self.saves_tab.apply_to(updated_game)
 
         # Az indítás típusát szándékosan nem módosítjuk.
         return updated_game

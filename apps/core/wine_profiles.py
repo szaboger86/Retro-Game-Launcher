@@ -33,6 +33,11 @@ Támogatott kulcsok (mind elhagyható):
   gamescope        True: a játék képét gamescope-pal skálázza teljes képernyőre
                    (Wayland alatt kell a kis felbontású játékoknak; a "resolution"
                    a játék saját felbontása)
+
+A profil "saves" kulcsa (a "settings" mellett, így nem másolódik a játékba) a
+játékmentések és a játék beállításainak helyét adja meg a Tulajdonságok ablak
+Mentések fülének (apps/core/game_saves.py); az útvonalak a keep_paths jelölését
+követik.
 """
 
 from __future__ import annotations
@@ -73,6 +78,11 @@ PROFILES: dict[str, dict] = {
     "harry-potter": {
         "label": "Harry Potter (Windows XP, OpenGL ddraw)",
         "match": ["harry potter", "harry-potter"],
+        # A játék mappájában lévő save/ csak a gyári képeket tartalmazza.
+        "saves": {
+            "saves": ["Documents/Harry Potter/Save"],
+            "config": ["Documents/Harry Potter/HP.ini", "Documents/Harry Potter/User.ini"],
+        },
         "settings": {
             "windows_version": "winxp",
             "resolution": "1024x768",
@@ -92,6 +102,10 @@ PROFILES: dict[str, dict] = {
     "crysis": {
         "label": "Crysis (64 bit, Esync/Fsync nélkül)",
         "match": ["crysis"],
+        "saves": {
+            "saves": ["Documents/My Games/Crysis/SaveGames"],
+            "config": ["Documents/My Games/Crysis/game.cfg", "Documents/My Games/Crysis/Profiles"],
+        },
         "settings": {
             # A 2026-11-13-i ThinkPad- és LOQ-teszt szerint működő recept
             # (docs/CRYSIS_WINE_TAPASZTALATOK.md, tools/crysis-wine-teszt.sh).
@@ -139,6 +153,13 @@ def settings_for_profile(profile_id: str | None) -> dict:
     settings["profile"] = profile_id if profile_id in PROFILES else DEFAULT_PROFILE_ID
 
     return settings
+
+
+def save_locations_for_profile(profile_id: str | None) -> dict[str, list[str]]:
+    """A profil ismert mentés- és beállításhelyei: {"saves": [...], "config": [...]}."""
+
+    saves = (PROFILES.get(profile_id or "") or {}).get("saves") or {}
+    return {kind: list(saves.get(kind) or []) for kind in ("saves", "config")}
 
 
 def suggest_profile(*texts: str) -> str:
