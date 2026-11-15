@@ -17,7 +17,8 @@ bekerüljenek a Retro-Game-Launcher Crysis-profiljába.
 > hibrid grafika és a Zen 4 nem akadály. A korábbi hiba tehát a telepítésből, az indítófájlból
 > vagy a DXVK hiányából adódott. A szkript a Wine-t és a DXVK-t magától tölti le a
 > `~/Games/runners/` mappába, Lutris nem kell. A VC++ telepítő ablakai itt rendben voltak
-> (semmi nem lógott ki), a 3.3 pont kerülőútja gépfüggően kellhet.
+> (semmi nem lógott ki), a 3.3 pont kerülőútja gépfüggően kellhet. A ThinkPadon Wayland és
+> X11 alatt is kell (3.3).
 | **Lenovo ThinkPad** (2026-11-13) | csak AMD Radeon 680M (Rembrandt) | ✅ Tisztán Wine-nal hibátlanul fut |
 
 A ThinkPad közös adatai: Debian 13 (trixie), kernel 6.12, KDE Plasma **Wayland**, Mesa 25.0.7
@@ -85,8 +86,25 @@ A telepítő végén 4 jelölőnégyzet van: VC++ 2005 SP1 x86/x64, VC++ 2013 x8
 - A 2005 SP1 gond nélkül felment.
 - A **2013-as telepítők (WiX Burn) „Setup Successful” után nem lépnek ki**, és a Crysis
   telepítője a végtelenségig várakozik rájuk. Ezért „nem fejeződik be” a telepítés.
-- A Wayland/XWayland alatt a VC++ ablak túl kicsi, a *Close* gomb kilóg belőle, és
-  átméretezni sem lehet.
+- A VC++ 2013 ablaka túl kicsi, a *Close* gomb kilóg belőle, és átméretezni sem lehet.
+  **Nem Wayland-specifikus:** a ThinkPadon X11 alatt is ugyanígy hibás (lásd lent).
+
+**X11-teszt a ThinkPadon (2026-11-15):** KDE Plasma **X11**, 1920×1200, 96 DPI, egy üres
+prefixben a winetricks-gyorsítótárból indított `vcrun2013/vcredist_x86.exe`-vel.
+
+| Wine | Windows-mód | Ablak | Eredmény |
+|---|---|---|---|
+| Debian `wine-10.0` | alap (Win10) | 375×325 | ❌ a cím, a licencszöveg és az *Install* gomb levágva, *Close* nem látszik |
+| `wine-10.8-staging` (Kron4ek) | alap | 375×325 | ❌ ugyanígy |
+| `wine-10.8-staging` (Kron4ek) | `winxp64` (mint a teszt szkriptben) | 375×325 | ❌ ugyanígy |
+
+- Az ablak méretét a telepítő rögzíti (`WM_NORMAL_HINTS`: a minimum és a maximum is
+  375×325), ezért az ablakkezelő sem tudja megnagyobbítani. A hibát nem az XWayland, a
+  képarány vagy a GPU okozza (a ThinkPad csak AMD-s), és a Wine-verzió sem.
+- A LOQ-n ugyanez az ablak rendben volt. Ott a betűtípus vagy a DPI lehet más (feltételezés,
+  nincs ellenőrizve): ezen a gépen a `fc-match "Segoe UI"` a Cantarellt adja. A LOQ-n
+  összehasonlításnak: `xdpyinfo | grep resolution`, `fc-match "Segoe UI"`, és a futó telepítő
+  ablakmérete `xwininfo`-val.
 - A Wine figyelmen kívül hagyja a szintetikus billentyűleütést (`xdotool key`).
 - **Megoldás:** az ablak bezárása a címsorból (`xdotool windowclose <id>`), majd a beragadt
   `vcredist_x86.exe` / `vcredist_x64.exe` folyamatok leállítása. A DLL-ek ekkor már a helyükön
@@ -146,8 +164,8 @@ ugyanezen a prefixen elindult. A launcher ezért játékonként választható Wi
   A `game.cfg` helye:
   `drive_c/users/<felhasználó>/Documents/My Games/Crysis/game.cfg` → `r_Width`, `r_Height`.
   (A Crysis első indításkor 1024×768-at állít be.)
-- A Wine párbeszédablakai (pl. VC++ telepítő) XWayland alatt rossz méretet kaphatnak.
-  A Wine DPI-értéke a `winecfg` → Grafika fülön állítható.
+- A VC++ 2013 telepítő levágott ablaka nem Wayland-hiba: X11 alatt is ugyanígy jelentkezik
+  (lásd 3.3). A Wine DPI-értéke a `winecfg` → Grafika fülön állítható.
 - `xdotool` és `import` (ImageMagick) XWaylandon a Wine-ablakokkal működik, ablakok
   azonosítására és képernyőkép készítésére használható.
 
