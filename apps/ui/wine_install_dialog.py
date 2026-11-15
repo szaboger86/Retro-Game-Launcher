@@ -28,7 +28,7 @@ from apps.core.game_store import APP_DATA_DIR
 from apps.core.logger import get_logger
 from apps.core.wine_game_finder import snapshot_exe_files
 from apps.core.wine_settings import (
-    _slugify,
+    game_slug,
     apply_wine_settings,
     mark_drive_as_cdrom,
     start_wine_installer,
@@ -61,7 +61,7 @@ class _WineWorker(QThread):
         self.cancelled_result = False
 
     def _mount_iso_and_find_installer(self, iso_path: str) -> str | None:
-        mount_dir = mount_iso(iso_path, mount_point_for(_slugify(self._game.get("name", "game"))))
+        mount_dir = mount_iso(iso_path, mount_point_for(game_slug(self._game)))
         prefix = wine_prefix_path(self._game)
 
         link_cdrom_drive(prefix, mount_dir)

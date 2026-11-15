@@ -19,6 +19,8 @@ from apps.core.game_store import (
     IS_DEV_INSTANCE,
     IS_SOURCE_RUN,
     USES_INSTALLED_DATA,
+    display_name,
+    set_demo,
 )
 
 
@@ -45,6 +47,19 @@ def _slugify_name(name: str) -> str:
     ascii_name = ascii_name.strip("-")
 
     return ascii_name or "retro-game"
+
+
+def _desktop_filename(name: str, demo: bool) -> str:
+    """A .desktop fájl neve; a demó külön fájlt kap, hogy ne írja felül a teljes verziót."""
+
+    demo_suffix = "-demo" if demo else ""
+    return f"{_slugify_name(name)}{demo_suffix}{DESKTOP_SUFFIX}.desktop"
+
+
+def _shown_name(name: str, demo: bool) -> str:
+    stub = {"name": name}
+    set_demo(stub, demo)
+    return display_name(stub, default=name)
 
 
 def _quote_desktop_arg(value: str) -> str:
@@ -85,8 +100,11 @@ def build_exec_command(
     launcher_type: str,
     name: str = "",
     wine_settings: dict | None = None,
+    demo: bool = False,
 ) -> str:
     executable_path = executable_path.strip()
+    game_stub = {"name": name, "wine_settings": wine_settings or {}}
+    set_demo(game_stub, demo)
     launcher_type = launcher_type.strip().lower()
 
     if launcher_type == "dosbox":
@@ -103,9 +121,8 @@ def build_exec_command(
         # a launchert hívja, mert a bonyolult parancs (idézőjelek, ISO felcsatolás)
         # nem adható át megbízhatóan egy .desktop Exec sorban.
         if name and (settings.get("gamescope") or on_mounted_disc):
-            return launcher_exec_prefix() + " --launch " + _quote_desktop_arg(name)
+            return launcher_exec_prefix() + " --launch " + _quote_desktop_arg(display_name(game_stub))
 
-        game_stub = {"name": name, "wine_settings": wine_settings or {}}
         return build_wine_exec_string(game_stub, executable_path, _quote_desktop_arg)
 
     if launcher_type == "custom":
@@ -121,6 +138,7 @@ def create_menu_desktop_launcher(
     icon_path: str,
     launcher_type: str,
     wine_settings: dict | None = None,
+    demo: bool = False,
 ) -> Path:
 
     """
@@ -154,17 +172,17 @@ def create_menu_desktop_launcher(
 
     APPLICATIONS_DIR.mkdir(parents=True, exist_ok=True)
 
-    desktop_filename = f"{_slugify_name(clean_name)}{DESKTOP_SUFFIX}.desktop"
+    desktop_filename = _desktop_filename(clean_name, demo)
     desktop_path = APPLICATIONS_DIR / desktop_filename
 
     exec_command = build_exec_command(
-        clean_executable, launcher_type, name=clean_name, wine_settings=wine_settings
+        clean_executable, launcher_type, name=clean_name, wine_settings=wine_settings, demo=demo
     )
 
     desktop_lines = [
         "[Desktop Entry]",
         "Type=Application",
-        f"Name={clean_name}{DISPLAY_SUFFIX}",
+        f"Name={_shown_name(clean_name, demo)}{DISPLAY_SUFFIX}",
         f"Exec={exec_command}",
         f"Path={Path(clean_executable).parent}",
         "Terminal=false",
@@ -195,6 +213,7 @@ def create_desktop_icon_launcher(
     icon_path: str,
     launcher_type: str,
     wine_settings: dict | None = None,
+    demo: bool = False,
 ) -> Path:
     """
     .desktop indító létrehozása a felhasználó Asztal mappájába.
@@ -210,16 +229,16 @@ def create_desktop_icon_launcher(
     clean_name = name.strip()
     clean_icon = icon_path.strip()
     exec_command = build_exec_command(
-        executable_path, launcher_type, name=clean_name, wine_settings=wine_settings
+        executable_path, launcher_type, name=clean_name, wine_settings=wine_settings, demo=demo
     )
 
-    desktop_filename = f"{_slugify_name(clean_name)}{DESKTOP_SUFFIX}.desktop"
+    desktop_filename = _desktop_filename(clean_name, demo)
     desktop_path = desktop_dir / desktop_filename
 
     desktop_lines = [
         "[Desktop Entry]",
         "Type=Application",
-        f"Name={clean_name}{DISPLAY_SUFFIX}",
+        f"Name={_shown_name(clean_name, demo)}{DISPLAY_SUFFIX}",
         f"Exec={exec_command}",
         f"Path={Path(executable_path).parent}",
         "Terminal=false",

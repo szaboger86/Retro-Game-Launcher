@@ -26,8 +26,9 @@ from PySide6.QtWidgets import (
 
 
 from apps.core import crack_installer
+from apps.core.game_store import is_demo, set_demo
 from apps.core.wine_game_finder import find_game_candidates
-from apps.core.wine_settings import wine_env_for_game, wine_prefix_path
+from apps.core.wine_settings import game_slug, wine_env_for_game, wine_prefix_path
 from apps.ui.crack_dialog import CrackCopyDialog
 from apps.ui.game_exe_picker import choose_game_exe
 from apps.ui.icon_browser_dialog import IconBrowserDialog
@@ -100,6 +101,22 @@ class GamePropertiesDialog(QDialog):
 
         self.name_edit = QLineEdit()
         self.name_edit.setText(self._get_value(game, "name", "title") or "")
+
+        self.demo_checkbox = QCheckBox("Demó verzió")
+        self.demo_checkbox.setChecked(is_demo(game))
+
+        # Wine- és lemezes játéknál a prefix / felcsatolási mappa neve a kiadástól is
+        # függ, ezért utólagos átállítással elveszne a telepített játék.
+        if self._is_wine or game.get("iso_path"):
+            self.demo_checkbox.setEnabled(False)
+            self.demo_checkbox.setToolTip(
+                "Wine- és lemezes játéknál a kiadás csak felvételkor állítható, "
+                "mert a játék mappája ehhez kötődik."
+            )
+        else:
+            self.demo_checkbox.setToolTip(
+                "A demó a listában „(Demó)” jelölést kap; így a teljes verzió azonos névvel is felvehető."
+            )
 
         self.description_edit = QPlainTextEdit()
         self.description_edit.setPlaceholderText(
@@ -239,6 +256,7 @@ class GamePropertiesDialog(QDialog):
         info_form = QFormLayout(info_box)
         info_form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         info_form.addRow("Név:", self.name_edit)
+        info_form.addRow("", self.demo_checkbox)
         info_form.addRow("Leírás:", self.description_edit)
         info_form.addRow("Indítás típusa:", self.launch_type_edit)
 
@@ -321,6 +339,7 @@ class GamePropertiesDialog(QDialog):
         updated_game = dict(self._original_game)
 
         updated_game["name"] = self.name_edit.text().strip()
+        set_demo(updated_game, self.demo_checkbox.isChecked())
         updated_game["description"] = self.description_edit.toPlainText().strip()
         updated_game["executable_path"] = self.executable_edit.text().strip()
         updated_game["icon_path"] = self._icon_path or ""
@@ -428,7 +447,7 @@ class GamePropertiesDialog(QDialog):
             )
             return
 
-        slug = str(self._original_game.get("name", "game")).strip().lower().replace(" ", "-") or "game"
+        slug = game_slug(self._original_game)
 
         try:
             subfolder = self.crack_subfolder_edit.text()

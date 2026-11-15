@@ -24,7 +24,13 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow
 
-from apps.core.game_store import IS_DEV_INSTANCE, IS_SOURCE_RUN, USES_INSTALLED_DATA, load_games
+from apps.core.game_store import (
+    IS_DEV_INSTANCE,
+    IS_SOURCE_RUN,
+    USES_INSTALLED_DATA,
+    display_name,
+    load_games,
+)
 from apps.version_info import APP_ID
 
 # Main_Window_parts:
@@ -168,7 +174,7 @@ class MainWindow(QMainWindow):
             self.status_selected_size_label.setText("Kijelölve: -")
             return
 
-        name = selected_game.get("name", "Névtelen játék")
+        name = display_name(selected_game)
         selected_size = self._game_size_bytes(selected_game)
 
         self.status_selected_size_label.setText(

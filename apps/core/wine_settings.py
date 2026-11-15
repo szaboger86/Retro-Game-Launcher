@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from apps.core.game_store import APP_DATA_DIR
+from apps.core.game_store import APP_DATA_DIR, is_demo
 from apps.core.logger import get_logger
 
 
@@ -49,9 +49,18 @@ def _slugify(name: str) -> str:
     return cleaned or "game"
 
 
-def wine_prefix_path(game: dict) -> Path:
+def game_slug(game: dict) -> str:
+    """
+    A játék mappaneve (Wine-prefix, ISO-felcsatolás, mentett beállítások).
+    A demó "-demo" utótagot kap, hogy a teljes verzióval ne osztozzanak.
+    """
+
     slug = _slugify(game.get("name", "game"))
-    return WINE_PREFIXES_DIR / slug
+    return f"{slug}-demo" if is_demo(game) else slug
+
+
+def wine_prefix_path(game: dict) -> Path:
+    return WINE_PREFIXES_DIR / game_slug(game)
 
 
 def wine_runner_bin(settings: dict) -> Path | None:

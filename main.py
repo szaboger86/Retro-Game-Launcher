@@ -74,16 +74,26 @@ def launch_by_name(name: str) -> int:
     ISO felcsatolása, gamescope, Wine-környezet.
     """
 
-    from apps.core.game_store import load_games
+    from apps.core.game_store import display_name, is_demo, load_games
     from apps.ui.main_window_parts.game_actions import launch_game
     from PySide6.QtWidgets import QMessageBox
 
     app = QApplication(sys.argv)  # noqa: F841 - a figyelmeztető ablakokhoz kell
 
-    for game in load_games():
-        if str(game.get("name", "")).strip().casefold() == name.strip().casefold():
-            launch_game(None, game, use_desktop_entry=False)
-            return 0
+    wanted = name.strip().casefold()
+    games = load_games()
+
+    # Először a megjelenített névre ("Shadow Warrior (Demó)") keres, utána a puszta
+    # névre; ez utóbbinál a teljes verzió élvez elsőbbséget.
+    candidates = [game for game in games if display_name(game).casefold() == wanted]
+    candidates += sorted(
+        (game for game in games if str(game.get("name", "")).strip().casefold() == wanted),
+        key=is_demo,
+    )
+
+    if candidates:
+        launch_game(None, candidates[0], use_desktop_entry=False)
+        return 0
 
     QMessageBox.warning(None, "Retro Game Launcher", f"Nem található ilyen játék: {name}")
     return 1

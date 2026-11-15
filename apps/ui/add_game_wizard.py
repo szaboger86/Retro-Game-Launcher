@@ -29,7 +29,8 @@ from apps.core.wine_profiles import (
     settings_for_profile,
     suggest_profile,
 )
-from apps.core.wine_settings import _slugify
+from apps.core.game_store import set_demo
+from apps.core.wine_settings import game_slug
 from apps.ui.icon_browser_dialog import IconBrowserDialog
 from apps.ui.wine_settings_editor import WineSettingsEditor
 
@@ -111,6 +112,11 @@ class GameDataPage(QWizardPage):
         self.setTitle("Játék adatai")
 
         self.name_edit = QLineEdit()
+        self.demo_checkbox = QCheckBox("Demó verzió")
+        self.demo_checkbox.setToolTip(
+            "Ugyanaz a játék teljes és demó változatban is felvehető azonos névvel; "
+            "a demó a listában „(Demó)” jelölést kap."
+        )
         self.description_edit = QPlainTextEdit()
         self.description_edit.setPlaceholderText(
             "Rövid leírás, ez jelenik meg a kártya alján (nem kötelező).\n"
@@ -156,6 +162,7 @@ class GameDataPage(QWizardPage):
 
         self.form = QFormLayout()
         self.form.addRow("Játék neve:", self.name_edit)
+        self.form.addRow("", self.demo_checkbox)
         self.form.addRow("Leírás:", self.description_edit)
         self.form.addRow(self.executable_label, executable_row)
         self.form.addRow(self.disc_exe_label, self.disc_exe_edit)
@@ -471,6 +478,8 @@ class AddGameWizard(QWizard):
             "desktop_path": "",
         }
 
+        set_demo(game_data, page.demo_checkbox.isChecked())
+
         if game_type == "wine":
             game_data["wine_settings"] = self.wine_page.wine_settings()
 
@@ -487,7 +496,7 @@ class AddGameWizard(QWizard):
             game_data["iso_path"] = path
             game_data["disc_executable"] = relative
             # A felcsatolási pont játékonként állandó, így az útvonal indításkor érvényes.
-            game_data["executable_path"] = str(mount_point_for(_slugify(name)) / relative)
+            game_data["executable_path"] = str(mount_point_for(game_slug(game_data)) / relative)
 
         return game_data
 

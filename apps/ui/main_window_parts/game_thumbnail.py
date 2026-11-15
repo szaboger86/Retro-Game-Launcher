@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+
+from apps.core.game_store import DEMO_LABEL, is_demo
 
 THUMB_SIZE = 96
 
@@ -30,6 +32,54 @@ def monogram_color(name: str) -> QColor:
 
 def monogram_text(name: str) -> str:
     return _initials(name)
+
+
+def paint_demo_ribbon(painter: QPainter, rect: QRect) -> None:
+    """
+    Ferde sárga "DEMÓ" szalag (corner ribbon) a borító jobb felső sarkában.
+    Sötét körvonal és árnyék választja el a hasonló színű logóktól is.
+    """
+
+    text = DEMO_LABEL.upper()
+    size = min(rect.width(), rect.height())
+    band_height = max(12.0, size * 0.14)
+    distance = band_height * 1.35  # a szalag közepe ennyire van a saroktól (merőlegesen)
+    length = (distance + band_height) * 2.0 + band_height * 2
+
+    font = QFont()
+    font.setBold(True)
+    font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 110)
+    font.setPixelSize(max(8, int(band_height * 0.62)))
+
+    band = QRectF(-length / 2, distance - band_height / 2, length, band_height)
+
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setClipRect(rect)
+    painter.translate(rect.right() + 1, rect.top())
+    painter.rotate(45)
+
+    # Árnyék
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(0, 0, 0, 90))
+    painter.drawRect(band.translated(0, 2))
+
+    # Szalag
+    painter.setBrush(QColor("#f5c518"))
+    painter.setPen(QPen(QColor("#5a4300"), 1))
+    painter.drawRect(band)
+
+    # Belső szaggatott díszcsík, mint a régi szalagokon
+    inner_pen = QPen(QColor(90, 67, 0, 120), 1, Qt.PenStyle.DashLine)
+    painter.setPen(inner_pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawLine(QPointF(band.left(), band.top() + 2.5), QPointF(band.right(), band.top() + 2.5))
+    painter.drawLine(QPointF(band.left(), band.bottom() - 2.5), QPointF(band.right(), band.bottom() - 2.5))
+
+    painter.setFont(font)
+    painter.setPen(QColor("#2b2000"))
+    painter.drawText(band, Qt.AlignmentFlag.AlignCenter, text)
+    painter.restore()
 
 
 def game_cover_pixmap(game: dict) -> QPixmap | None:
@@ -73,5 +123,10 @@ def game_thumbnail(game: dict) -> QIcon:
     painter.setFont(font)
     painter.drawText(QRect(0, 0, THUMB_SIZE, THUMB_SIZE), Qt.AlignmentFlag.AlignCenter, _initials(name))
     painter.end()
+
+    if is_demo(game):
+        painter = QPainter(pixmap)
+        paint_demo_ribbon(painter, QRect(0, 0, THUMB_SIZE, THUMB_SIZE))
+        painter.end()
 
     return QIcon(pixmap)

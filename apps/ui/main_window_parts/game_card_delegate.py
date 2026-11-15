@@ -12,11 +12,13 @@ from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import QStyle, QStyledItemDelegate
 
+from apps.core.game_store import is_demo
 from apps.ui.main_window_parts.game_helpers import game_type_label
 from apps.ui.main_window_parts.game_thumbnail import (
     game_cover_pixmap,
     monogram_color,
     monogram_text,
+    paint_demo_ribbon,
 )
 from apps.ui.theme import ACCENT, is_dark
 
@@ -37,7 +39,8 @@ _BADGE_COLORS = {
 
 
 def info_button_rect(card: QRect) -> QRect:
-    return QRect(card.right() - 34, card.top() + 8, 26, 26)
+    # Bal felső sarok: a jobb felsőben a demó szalag van.
+    return QRect(card.left() + 8, card.top() + 8, 26, 26)
 
 
 def _wrap_lines(text: str, font: QFont, width: int, max_lines: int) -> list[str]:
@@ -121,10 +124,14 @@ class GameCardDelegate(QStyledItemDelegate):
         painter.save()
         painter.setClipPath(card_path.intersected(cover_clip))
         self._paint_cover(painter, cover_rect, game)
+
+        if is_demo(game):
+            paint_demo_ribbon(painter, cover_rect)
+
         painter.restore()
 
         # Név
-        name = str(game.get("name", "Névtelen játék"))
+        name = str(game.get("name", "") or "").strip() or "Névtelen játék"
         name_font = QFont(option.font)
         name_font.setBold(True)
         name_font.setPointSizeF(option.font.pointSizeF() + 2)

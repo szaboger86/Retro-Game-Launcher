@@ -23,7 +23,7 @@ from pathlib import Path
 from apps.core.game_store import APP_DATA_DIR
 from apps.core.logger import get_logger
 from apps.core.wine_profiles import settings_for_profile
-from apps.core.wine_settings import _slugify, wine_prefix_path
+from apps.core.wine_settings import game_slug, wine_prefix_path
 
 
 logger = get_logger(__name__)
@@ -82,7 +82,7 @@ def _user_dir(prefix: Path) -> Path | None:
 
 
 def store_dir(game: dict) -> Path:
-    return SETTINGS_STORE_DIR / _slugify(game.get("name", "game"))
+    return SETTINGS_STORE_DIR / game_slug(game)
 
 
 def collect_files(game: dict) -> dict[str, str]:

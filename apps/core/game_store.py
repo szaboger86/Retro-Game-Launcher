@@ -52,6 +52,44 @@ USES_INSTALLED_DATA = APP_DATA_DIR == INSTALLED_DATA_DIR
 GAMES_FILE = APP_DATA_DIR / "games.json"
 
 
+# Kiadás: ugyanaz a játék felvehető teljes és demó változatban is (pl. Shadow Warrior).
+# Az "edition" kulcs hiánya teljes verziót jelent, így a régi bejegyzések változatlanok.
+EDITION_KEY = "edition"
+EDITION_DEMO = "demo"
+DEMO_LABEL = "Demó"
+
+
+def is_demo(game: dict) -> bool:
+    """Igaz, ha a bejegyzés a játék demó változata."""
+
+    return str(game.get(EDITION_KEY, "") or "").strip().lower() == EDITION_DEMO
+
+
+def set_demo(game: dict, demo: bool) -> None:
+    """Beállítja (vagy törli) a demó jelölést a bejegyzésen."""
+
+    if demo:
+        game[EDITION_KEY] = EDITION_DEMO
+    else:
+        game.pop(EDITION_KEY, None)
+
+
+def display_name(game: dict, default: str = "Névtelen játék") -> str:
+    """A felületen és a parancsikonokon mutatott név: demónál "(Demó)" utótaggal."""
+
+    name = str(game.get("name", "") or "").strip() or default
+    return f"{name} ({DEMO_LABEL})" if is_demo(game) else name
+
+
+def same_identity(first: dict, second: dict) -> bool:
+    """Igaz, ha a két bejegyzés neve (kis-nagybetűtől függetlenül) és kiadása is egyezik."""
+
+    first_name = str(first.get("name", "") or "").strip().casefold()
+    second_name = str(second.get("name", "") or "").strip().casefold()
+
+    return bool(first_name) and first_name == second_name and is_demo(first) == is_demo(second)
+
+
 def load_games() -> list[dict]:
     """
     Betölti a felvett játékokat.

@@ -43,8 +43,11 @@ from apps.core.desktop_writer import (
 from apps.core.game_store import (
     APP_DATA_DIR,
     export_games_to_file,
+    display_name,
     import_games_from_file,
+    is_demo,
     load_games,
+    same_identity,
     save_games,
 )
 
@@ -58,7 +61,7 @@ from apps.core.wine_game_finder import find_uninstaller
 from apps.core.iso_mount import link_cdrom_drive, mount_iso, mount_point_for, unmount_iso
 from apps.core.wine_settings import (
     WINE_PREFIXES_DIR,
-    _slugify,
+    game_slug,
     apply_wine_settings,
     build_wine_command,
     mark_drive_as_cdrom,
@@ -153,7 +156,7 @@ def _offer_crack_after_install(window, game_data, installer_path):
     if target is None:
         return
 
-    slug = str(game_data.get("name", "game")).strip().lower().replace(" ", "-") or "game"
+    slug = game_slug(game_data)
 
     try:
         with crack_installer.open_source(installer_path, "", slug) as base:
@@ -190,6 +193,17 @@ def _offer_crack_after_install(window, game_data, installer_path):
         QMessageBox.warning(window, "Crack / javítófájlok", f"A másolás nem sikerült:\n\n{error}")
 
 
+def _duplicate_name_message(game: dict) -> str:
+    edition = "demó" if is_demo(game) else "teljes"
+    other = "teljes verzióként" if is_demo(game) else "demóként"
+
+    return (
+        f"Ilyen nevű játék már szerepel a launcherben {edition} verzióként.\n\n"
+        f"{display_name(game)}\n\n"
+        f"Ugyanezzel a névvel {other} még felveheted (Demó verzió jelölőnégyzet)."
+    )
+
+
 def open_add_game_dialog(window):
     """
     Megnyitja az új játék hozzáadása ablakot.
@@ -204,11 +218,9 @@ def open_add_game_dialog(window):
 
     games = load_games()
 
-    new_name = str(game_data.get("name", "")).strip().casefold()
     new_path = str(game_data.get("executable_path", "")).strip()
 
     for existing_game in games:
-        existing_name = str(existing_game.get("name", "")).strip().casefold()
         existing_path = str(existing_game.get("executable_path", "")).strip()
 
         if new_path and existing_path and new_path == existing_path:
@@ -220,12 +232,12 @@ def open_add_game_dialog(window):
             )
             return
 
-        if new_name and existing_name and new_name == existing_name:
+        # Azonos név csak eltérő kiadással (teljes / demó) engedett.
+        if same_identity(game_data, existing_game):
             QMessageBox.warning(
                 window,
                 "Duplikált játék",
-                "Ilyen nevű játék már szerepel a launcherben.\n\n"
-                f"{game_data.get('name', '')}",
+                _duplicate_name_message(game_data),
             )
             return
 
@@ -272,6 +284,7 @@ def open_add_game_dialog(window):
             icon_path=game_data["icon_path"],
             launcher_type=game_data["type"],
             wine_settings=game_data.get("wine_settings"),
+            demo=is_demo(game_data),
         )
 
         game_data["desktop_path"] = str(desktop_path)
@@ -283,6 +296,7 @@ def open_add_game_dialog(window):
             icon_path=game_data["icon_path"],
             launcher_type=game_data["type"],
             wine_settings=game_data.get("wine_settings"),
+            demo=is_demo(game_data),
         )
 
         game_data["desktop_icon_path"] = str(desktop_icon_path)
@@ -312,6 +326,28 @@ def selected_game(window):
 
 
 
+def _remove_stale_shortcut(old_path, new_path) -> None:
+    """
+    Ha a parancsikon fájlneve megváltozott (átnevezés, demó jelölés), a régi
+    fájlt törli, hogy ne maradjon két indító ugyanarra a játékra.
+    """
+
+    old_text = str(old_path or "").strip()
+
+    if not old_text:
+        return
+
+    old = Path(old_text).expanduser()
+
+    if old == Path(new_path) or not old.is_file():
+        return
+
+    try:
+        old.unlink()
+    except OSError as error:
+        logger.warning("A régi parancsikon törlése nem sikerült (%s): %s", old, error)
+
+
 def _create_shortcut_safely(window, creator, game, title):
     """
     Parancsikon-létrehozás hibatűrően: ISO-s játéknál, ha az indítófájl még nincs
@@ -325,6 +361,7 @@ def _create_shortcut_safely(window, creator, game, title):
         icon_path=game.get("icon_path", ""),
         launcher_type=game.get("type", "native"),
         wine_settings=game.get("wine_settings"),
+        demo=is_demo(game),
     )
 
     try:
@@ -399,6 +436,11 @@ def properties_selected_game(window):
 
     updated_game = dialog.data()
 
+    for index, other_game in enumerate(window.games):
+        if index != row and same_identity(updated_game, other_game):
+            QMessageBox.warning(window, "Duplikált játék", _duplicate_name_message(updated_game))
+            return
+
     if dialog.should_create_menu_shortcut():
         desktop_path = _create_shortcut_safely(
             window, create_menu_desktop_launcher, updated_game,
@@ -406,6 +448,7 @@ def properties_selected_game(window):
         )
 
         if desktop_path is not None:
+            _remove_stale_shortcut(game.get("desktop_path"), desktop_path)
             updated_game["desktop_path"] = str(desktop_path)
     else:
         menu_shortcut_path = str(game.get("desktop_path", "") or "").strip()
@@ -436,6 +479,7 @@ def properties_selected_game(window):
         )
 
         if desktop_icon_path is not None:
+            _remove_stale_shortcut(game.get("desktop_icon_path"), desktop_icon_path)
             updated_game["desktop_icon_path"] = str(desktop_icon_path)
 
     window.games[row] = updated_game
@@ -449,7 +493,7 @@ def properties_selected_game(window):
     window._reload_games()
 
     window.statusBar().showMessage(
-        f"Tulajdonságok mentve: {updated_game.get('name', '')}",
+        f"Tulajdonságok mentve: {display_name(updated_game)}",
         5000,
     )
 
@@ -545,7 +589,7 @@ def remove_wine_data(window, game):
     except (OSError, subprocess.TimeoutExpired):
         pass
 
-    mount_dir = mount_point_for(_slugify(game.get("name", "game")))
+    mount_dir = mount_point_for(game_slug(game))
     unmount_iso(mount_dir)
 
     for target in (prefix, mount_dir):
@@ -685,7 +729,7 @@ def delete_selected_game(window):
         )
         return
 
-    name = game.get("name", "Névtelen játék")
+    name = display_name(game)
     desktop_path = game.get("desktop_path", "")
     desktop_icon_path = game.get("desktop_icon_path", "")
 
@@ -829,7 +873,7 @@ def _mount_game_iso_if_needed(game):
         return
 
     try:
-        mount_dir = mount_iso(iso_path, mount_point_for(_slugify(game.get("name", "game"))))
+        mount_dir = mount_iso(iso_path, mount_point_for(game_slug(game)))
 
         # A meghajtó beállítása a prefixbe ír: nem létező prefixnél kihagyjuk, hogy ne
         # jöjjön létre egy alapértelmezett, profil nélküli prefix.
@@ -888,7 +932,7 @@ def _offer_reinstall(window, game) -> bool:
     if window is None:
         return False
 
-    name = game.get("name", "játék")
+    name = display_name(game, default="játék")
     installer = str(game.get("installer_path", "") or "").strip()
     known = bool(installer) and Path(installer).expanduser().is_file()
 

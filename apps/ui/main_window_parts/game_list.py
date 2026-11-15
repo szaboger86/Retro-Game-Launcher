@@ -23,7 +23,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QListWidgetItem, QMenu, QPushButton, QTableWidgetItem
 
 from apps.core.app_settings import VIEW_LIST, load_settings
-from apps.core.game_store import load_games
+from apps.core.game_store import DEMO_LABEL, display_name, is_demo, load_games
 from apps.ui.main_window_parts.game_helpers import game_type_label
 from apps.ui.main_window_parts.game_card_delegate import GAME_ROLE
 
@@ -35,7 +35,8 @@ def reload_games(window):
 
     window.games = sorted(
         load_games(),
-        key=lambda game: str(game.get("name", "")).casefold(),
+        # Azonos névnél a teljes verzió kerül előre, utána a demó.
+        key=lambda game: (str(game.get("name", "")).casefold(), is_demo(game)),
     )
 
     window.games_table.setRowCount(0)
@@ -50,11 +51,17 @@ def reload_games(window):
         row = window.games_table.rowCount()
         window.games_table.insertRow(row)
 
-        name = game.get("name", "Névtelen játék")
+        name = str(game.get("name", "") or "").strip() or "Névtelen játék"
         game_type = game.get("type", "")
+        # A demó jelölése nem a névben van: a rácsnézetben vízjel a borítón,
+        # a listanézetben (ahol nincs ikon) a típus oszlopban.
+        type_text = game_type_label(game_type)
+
+        if is_demo(game):
+            type_text = f"{type_text} · {DEMO_LABEL}"
 
         name_item = QTableWidgetItem(name)
-        type_item = QTableWidgetItem(game_type_label(game_type))
+        type_item = QTableWidgetItem(type_text)
 
         launch_button = QPushButton("Indítás")
         launch_button.setFixedWidth(80)
@@ -69,7 +76,7 @@ def reload_games(window):
         grid_item = QListWidgetItem(name)
         grid_item.setData(GAME_ROLE, game)
         description = str(game.get("description", "") or "").strip()
-        tooltip = f"{name}\n{game_type_label(game_type)}"
+        tooltip = f"{display_name(game)}\n{type_text}"
         grid_item.setToolTip(f"{tooltip}\n\n{description}" if description else tooltip)
         window.games_grid.addItem(grid_item)
 
