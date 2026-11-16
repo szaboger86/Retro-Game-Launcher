@@ -23,19 +23,7 @@ from apps.core.wine_settings import WINE_PREFIXES_DIR
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
 from apps.ui.theme import THEME_DARK, THEME_LIGHT
 from apps.core.system_packages import install_packages_in_terminal
-
-
-def _placeholder_page(text: str) -> QWidget:
-    page = QWidget()
-    layout = QVBoxLayout(page)
-
-    label = QLabel(text)
-    label.setWordWrap(True)
-
-    layout.addWidget(label)
-    layout.addStretch()
-
-    return page
+from apps.ui.wine_prefix_page import WinePrefixPage
 
 
 class SettingsDialog(QDialog):
@@ -50,6 +38,7 @@ class SettingsDialog(QDialog):
 
         self.setWindowTitle("Beállítások")
         self.setMinimumSize(520, 320)
+        self.resize(820, 480)
 
         self._settings = load_settings()
 
@@ -61,10 +50,8 @@ class SettingsDialog(QDialog):
         self._add_category("Általános", self._build_general_page())
         self._add_category("Megjelenés", self._build_appearance_page())
         self._add_category("Hang", self._build_sound_page())
-        self._add_category(
-            "Wine",
-            _placeholder_page("Az alapértelmezett Wine-beállítások később kerülnek ide."),
-        )
+        self.wine_page = WinePrefixPage()
+        self._add_category("Wine", self.wine_page)
 
         self.category_list.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.category_list.setCurrentRow(1)
@@ -89,6 +76,11 @@ class SettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addLayout(body)
         layout.addWidget(buttons)
+
+    def done(self, result: int) -> None:
+        # A Wine-oldal méretszámoló szála ne fusson tovább a bezárt ablak mögött.
+        self.wine_page.shutdown()
+        super().done(result)
 
     def _add_category(self, title: str, page: QWidget) -> None:
         self.category_list.addItem(title)

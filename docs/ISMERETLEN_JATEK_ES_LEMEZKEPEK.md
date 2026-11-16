@@ -211,3 +211,15 @@ profilmappába.
 ### Nyitott kérdések
 - Hol legyen a saját profilok mappája (adatmappa `profiles/`)?
 - Ütközéskor (azonos `match`) a saját vagy a beépített profil nyerjen? (Javaslat: a saját.)
+
+### Need for Speed Underground 2 (Smart Install Maker repack) - LOQ: nem megy, ThinkPad: megy
+- A telepítő (`Setup.exe`, 400 MB, Smart Install Maker) a LOQ-n a launcherrel **és a Lutrisszal is**
+  ugyanúgy viselkedik: a varázsló ablaka megjelenik, de részben fekete (levágott szöveg,
+  fekete gombok), a folyamat közben ~65% CPU-n fut. A ThinkPaden Lutrisszal "next, next,
+  finish" volt. Tehát nem a launcher a hibás, hanem a LOQ (hibrid AMD + NVIDIA, Debian 13).
+- Kipróbálva LOQ-n, eredménytelenül: Wayland és X11, Windows XP mód, Wine 10.0 (rendszer),
+  10.8-staging, dw-proton 11 (wine-cachyos), kompozíció felfüggesztése.
+- Nem kipróbált ötletek: Windows 10 mód a telepítőhöz, virtuális asztal, AMD-re kényszerítés
+  (az X szerver már az AMD-t használja, ezért valószínűleg nem segít).
+- Terv: telepítés a ThinkPaden, a kész prefix átmásolása (mint a Crysisnél).
+- A prefixet a Beállítások -> Wine oldalon lehet kezelni / törölni.
