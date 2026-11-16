@@ -30,6 +30,7 @@ from apps.core.game_store import is_demo, set_demo
 from apps.core.wine_game_finder import find_game_candidates
 from apps.core.wine_settings import game_slug, wine_env_for_game, wine_prefix_path
 from apps.ui.crack_dialog import CrackCopyDialog
+from apps.ui.game_discs_tab import GameDiscsTab
 from apps.ui.game_exe_picker import choose_game_exe
 from apps.ui.game_saves_tab import GameSavesTab
 from apps.ui.icon_browser_dialog import IconBrowserDialog
@@ -211,6 +212,13 @@ class GamePropertiesDialog(QDialog):
             lambda: dict(self._original_game, executable_path=self.executable_edit.text().strip())
         )
 
+        # Lemez fül (csak Windows-os játéknál): ISO-k / mappák, felcsatolás, ISO készítése.
+        self.discs_tab: GameDiscsTab | None = None
+
+        if self._is_wine:
+            # A mappanevek (felcsatolás, prefix) a mentett névhez kötődnek, nem a szerkesztetthez.
+            self.discs_tab = GameDiscsTab(game, lambda: self._original_game)
+
         self._update_icon_preview()
         self._build_ui()
         self._fit_to_content()
@@ -239,6 +247,9 @@ class GamePropertiesDialog(QDialog):
 
         if self._is_wine:
             tabs.addTab(self._build_wine_tab(), "Wine")
+
+        if self.discs_tab is not None:
+            tabs.addTab(self.discs_tab, "Lemez")
 
         tabs.addTab(self.saves_tab, "Mentések")
 
@@ -366,6 +377,9 @@ class GamePropertiesDialog(QDialog):
 
         if self.wine_editor is not None:
             updated_game["wine_settings"] = self.wine_editor.settings()
+
+        if self.discs_tab is not None:
+            self.discs_tab.apply_to(updated_game)
 
         self.saves_tab.apply_to(updated_game)
 

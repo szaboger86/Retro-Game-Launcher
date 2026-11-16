@@ -60,6 +60,7 @@ from apps.core.wine_game_finder import find_uninstaller
 
 from apps.core.iso_mount import (
     all_disc_mount_points,
+    disc_exists,
     game_discs,
     link_cdrom_drive,
     mount_iso,
@@ -878,7 +879,7 @@ def _mount_game_iso_if_needed(game):
 
     iso_path = game.get("iso_path")
 
-    if not iso_path or not Path(iso_path).is_file():
+    if not iso_path or not disc_exists(iso_path):
         return
 
     try:

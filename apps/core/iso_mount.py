@@ -8,6 +8,7 @@ típusúnak jelöljük, így a telepítők és a lemezellenőrzések "CD-t" lát
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
@@ -67,6 +68,17 @@ def all_disc_mount_points(slug: str, count: int) -> list[Path]:
     return [disc_mount_point(slug, index) for index in range(max(count, 1))]
 
 
+def disc_exists(source: str | Path) -> bool:
+    """A lemez forrása (ISO fájl vagy mappa) létezik-e."""
+
+    path = Path(str(source)).expanduser()
+    return path.is_file() or path.is_dir()
+
+
+def is_folder_disc(source: str | Path) -> bool:
+    return Path(str(source)).expanduser().is_dir()
+
+
 def disc_label(iso_path: str, index: int) -> str:
     return f"{index + 1}. lemez – {Path(iso_path).name}"
 
@@ -91,15 +103,35 @@ def mount_iso(iso_path: str | Path, mount_point: Path) -> Path:
 
     iso = Path(iso_path)
 
+    if iso.is_dir():
+        # Mappa mint lemez (pl. egy CD másolata): nincs mit felcsatolni, az R: meghajtó
+        # közvetlenül a mappára mutat.
+        return iso
+
     if not iso.is_file():
         raise IsoMountError(f"Az ISO nem található: {iso}")
+
+    # Ha a fuseiso folyamat elhalt, a mappa "Transport endpoint is not connected"
+    # állapotban marad: ezt előbb le kell választani, különben nem lehet újra csatolni.
+    release_stale_mount(mount_point)
 
     if os.path.ismount(mount_point):
         return mount_point
 
-    mount_point.mkdir(parents=True, exist_ok=True)
-
     errors = []
+
+    # Elsődleges: a rendszer saját csatolása (udisks, loop-eszköz), ugyanaz, amit a
+    # Dolphin "Mount ISO" művelete használ. Így a Wine valódi CD-ROM-nak látja, kötetcímkével
+    # és sorozatszámmal; a sima mappába csatolt (fuseiso) lemeznél ezek hiányoznak.
+    if shutil.which("udisksctl"):
+        mounted = _mount_with_udisks(iso, mount_point)
+
+        if mounted is not None:
+            return mounted
+
+        errors.append("udisksctl: a felcsatolás nem sikerült")
+
+    mount_point.mkdir(parents=True, exist_ok=True)
 
     if shutil.which("fuseiso"):
         result = subprocess.run(
@@ -114,49 +146,181 @@ def mount_iso(iso_path: str | Path, mount_point: Path) -> Path:
 
         errors.append(f"fuseiso: {result.stderr.strip() or result.returncode}")
 
-    if shutil.which("udisksctl"):
-        mounted = _mount_with_udisks(iso)
-
-        if mounted is not None:
-            return mounted
-
-        errors.append("udisksctl: a felcsatolás nem sikerült")
-
     if not errors:
-        errors.append("sem a fuseiso, sem az udisksctl nincs telepítve")
+        errors.append("sem az udisksctl, sem a fuseiso nincs telepítve")
 
     raise IsoMountError("Az ISO felcsatolása nem sikerült (" + "; ".join(errors) + ")")
 
 
-def _mount_with_udisks(iso: Path) -> Path | None:
-    loop = subprocess.run(
-        ["udisksctl", "loop-setup", "--read-only", "-f", str(iso)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    # "Mapped file ... as /dev/loop3."
-    match = re.search(r"(/dev/loop\d+)", loop.stdout)
+def _loop_device_for(iso: Path) -> str | None:
+    """A már létező loop-eszköz az ISO-hoz (pl. a Dolphin csatolásából), ha van."""
 
-    if loop.returncode != 0 or not match:
+    try:
+        target = str(iso.resolve())
+    except OSError:
         return None
 
-    mount = subprocess.run(
-        ["udisksctl", "mount", "-b", match.group(1)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    # "Mounted /dev/loop3 at /run/media/user/LABEL" (vagy "already mounted at ...")
-    path_match = re.search(r" at `?'?(/[^\n'`]+)", mount.stdout + mount.stderr)
-
-    if path_match and Path(path_match.group(1).rstrip(".")).is_dir():
-        return Path(path_match.group(1).rstrip("."))
+    for backing in sorted(Path("/sys/block").glob("loop*/loop/backing_file")):
+        try:
+            if backing.read_text(encoding="utf-8", errors="replace").strip() == target:
+                return f"/dev/{backing.parent.parent.name}"
+        except OSError:
+            continue
 
     return None
 
 
+def _mount_path_of(device: str) -> Path | None:
+    """Hová van az eszköz felcsatolva (/proc/mounts), ha fel van."""
+
+    try:
+        lines = Path("/proc/mounts").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+
+    for line in lines:
+        parts = line.split(" ")
+
+        if len(parts) > 1 and parts[0] == device:
+            # a szóközök "\040" formában vannak
+            return Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[1]))
+
+    return None
+
+
+def device_for_mount(source: Path) -> str | None:
+    """A felcsatolt mappa blokkeszköze (pl. /dev/loop0), ha az udisks csatolta."""
+
+    try:
+        lines = Path("/proc/mounts").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+
+    wanted = str(source)
+
+    for line in lines:
+        parts = line.split(" ")
+
+        if len(parts) > 1 and parts[0].startswith("/dev/loop"):
+            path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[1])
+
+            if path == wanted:
+                return parts[0]
+
+    return None
+
+
+def _loop_marker(mount_point: Path) -> Path:
+    return mount_point.with_name(mount_point.name + ".loop")
+
+
+def _mount_with_udisks(iso: Path, mount_point: Path) -> Path | None:
+    """
+    A Dolphinhoz hasonlóan udisksctl-lel csatol (loop-eszköz + /media/<felhasználó>/<címke>).
+    Ha az ISO már fel van csatolva (pl. a Dolphinból), azt használja és nem csatol újra.
+    Csak az általunk létrehozott loop-eszközt jegyezzük fel, így azt választjuk le később.
+    """
+
+    device = _loop_device_for(iso)
+    created = False
+
+    if device is None:
+        loop = subprocess.run(
+            ["udisksctl", "loop-setup", "--read-only", "-f", str(iso)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        # "Mapped file ... as /dev/loop3."
+        match = re.search(r"(/dev/loop\d+)", loop.stdout)
+
+        if loop.returncode != 0 or not match:
+            return None
+
+        device = match.group(1)
+        created = True
+
+    existing = _mount_path_of(device)
+
+    if existing is not None and existing.is_dir():
+        mounted_at = existing
+    else:
+        mount = subprocess.run(
+            ["udisksctl", "mount", "-b", device],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        # "Mounted /dev/loop3 at /run/media/user/LABEL" (vagy "already mounted at ...")
+        path_match = re.search(r" at `?'?(/[^\n'`]+)", mount.stdout + mount.stderr)
+        mounted_at = Path(path_match.group(1).rstrip(".")) if path_match else None
+
+        if mounted_at is None or not mounted_at.is_dir():
+            if created:
+                subprocess.run(["udisksctl", "loop-delete", "-b", device], capture_output=True, timeout=30)
+
+            return None
+
+    if created:
+        try:
+            mount_point.parent.mkdir(parents=True, exist_ok=True)
+            _loop_marker(mount_point).write_text(device, encoding="utf-8")
+        except OSError as error:
+            logger.warning("A loop-eszköz feljegyzése nem sikerült: %s", error)
+
+    return mounted_at
+
+
+def _unmount_with_udisks(mount_point: Path) -> bool:
+    marker = _loop_marker(mount_point)
+
+    try:
+        device = marker.read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+
+    if shutil.which("udisksctl") and device:
+        subprocess.run(["udisksctl", "unmount", "-b", device], capture_output=True, timeout=30)
+        subprocess.run(["udisksctl", "loop-delete", "-b", device], capture_output=True, timeout=30)
+
+    marker.unlink(missing_ok=True)
+    return True
+
+
+def is_stale_mount(mount_point: Path) -> bool:
+    """Elhalt FUSE-csatolás: a mappa létezik, de nem érhető el (ENOTCONN)."""
+
+    try:
+        os.stat(mount_point)
+    except OSError as error:
+        return error.errno == errno.ENOTCONN
+
+    return False
+
+
+def release_stale_mount(mount_point: Path) -> None:
+    """Az elhalt FUSE-csatolást (lusta leválasztással) eltávolítja."""
+
+    if not is_stale_mount(mount_point):
+        return
+
+    logger.warning("Elhalt ISO-csatolás, leválasztás: %s", mount_point)
+
+    for command in (["fusermount3", "-uz", str(mount_point)], ["fusermount", "-uz", str(mount_point)]):
+        if shutil.which(command[0]):
+            try:
+                subprocess.run(command, check=False, capture_output=True, timeout=20)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                logger.warning("Az elhalt csatolás leválasztása nem sikerült: %s", error)
+            break
+
+
 def unmount_iso(mount_point: Path) -> None:
+    if _unmount_with_udisks(mount_point):
+        return
+
+    release_stale_mount(mount_point)
+
     if not os.path.ismount(mount_point):
         return
 
@@ -186,6 +350,17 @@ def link_cdrom_drive(prefix: Path, source: Path, letter: str = ISO_DRIVE_LETTER)
         link.unlink()
 
     link.symlink_to(source)
+
+    # Ha a lemezt az udisks csatolta (loop-eszköz), a Wine a blokkeszközből olvassa a
+    # kötetcímkét és a sorozatszámot: ugyanúgy, mint amikor magától veszi fel a meghajtót.
+    device_link = devices / f"{letter}::"
+    device = device_for_mount(Path(source))
+
+    if device_link.is_symlink():
+        device_link.unlink()
+
+    if device:
+        device_link.symlink_to(device)
 
 
 def find_installer(root: Path) -> Path | None:
@@ -236,3 +411,81 @@ def find_installer(root: Path) -> Path | None:
             return path
 
     return None
+
+
+# --- ISO készítése mappából -------------------------------------------------
+
+
+def iso_maker_command() -> list[str] | None:
+    """Az ISO-készítő program parancsa (genisoimage / mkisofs / xorriso), ha van."""
+
+    for name in ("genisoimage", "mkisofs"):
+        found = shutil.which(name)
+
+        if found:
+            return [found]
+
+    xorriso = shutil.which("xorriso")
+
+    if xorriso:
+        return [xorriso, "-as", "mkisofs"]
+
+    return None
+
+
+def default_volume_label(folder: str | Path) -> str:
+    """A mappa nevéből ISO kötetcímke (nagybetű, csak A-Z 0-9 _, legfeljebb 32 karakter)."""
+
+    label = re.sub(r"[^A-Z0-9_]+", "_", Path(folder).name.upper()).strip("_")
+    return (label or "DISC")[:32]
+
+
+def make_iso_from_folder(folder: str | Path, output: str | Path, label: str | None = None) -> Path:
+    """
+    A mappa tartalmából ISO 9660 lemezképet készít (Joliet + Rock Ridge, hogy a hosszú
+    és kisbetűs nevek is megmaradjanak). A kimenet nem lehet a forrásmappában.
+    """
+
+    folder = Path(folder).expanduser()
+    output = Path(output).expanduser()
+
+    if not folder.is_dir():
+        raise IsoMountError(f"A mappa nem található: {folder}")
+
+    command = iso_maker_command()
+
+    if command is None:
+        raise IsoMountError(
+            "Nincs ISO-készítő program. Telepítés: sudo apt install genisoimage"
+        )
+
+    try:
+        output.resolve().relative_to(folder.resolve())
+    except ValueError:
+        pass
+    else:
+        raise IsoMountError("Az ISO nem készülhet a forrásmappán belülre.")
+
+    result = subprocess.run(
+        [
+            *command,
+            "-quiet",
+            "-iso-level", "3",
+            "-J", "-joliet-long", "-R",
+            "-V", label or default_volume_label(folder),
+            "-o", str(output),
+            str(folder),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=1800,
+    )
+
+    if result.returncode != 0 or not output.is_file():
+        output.unlink(missing_ok=True)
+        raise IsoMountError(
+            "Az ISO készítése nem sikerült: " + (result.stderr.strip() or str(result.returncode))
+        )
+
+    logger.info("ISO elkészült: %s (%s)", output, folder)
+    return output
