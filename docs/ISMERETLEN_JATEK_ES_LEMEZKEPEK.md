@@ -172,3 +172,42 @@ telepítőt vár); a crack automatikus másolása.
   most az elsődleges, a fuseiso csak tartalék.
 - Az elhalt fuseiso-csatolás ("Transport endpoint is not connected") letiltotta az
   újracsatolást; a launcher ezt most felismeri és leválasztja.
+
+## 7. Ötlet: "Játékprofil létrehozása" gomb (később)
+
+Állapot: csak ötlet, még nincs elkezdve. (2026-11-16)
+
+Folyamat: egy játékot kipróbálunk, és ha jól fut, a Tulajdonságok **Általános** fülén a
+**Játékprofil létrehozása** gomb a játék beállításaiból profilt készít, ahogy a
+Harry Potternél már megcsináltuk (`apps/core/wine_profiles.py`). Ez a roadmap 19/6.
+pontja ("sikeres kézi beállítás mentése saját profilként").
+
+### Mit mentene (a játék `wine_settings`-éből)
+- Windows verzió, architektúra (`win32` / `win64`), winetricks-komponensek,
+  regisztrybejegyzések, `env`, teljes képernyő, `executable`.
+- A névből `match` kulcsszavak (pl. "gta2", "red alert"), hogy az ismeretlen játék
+  később felismerhető legyen.
+- A mentések és beállítások helye (`saves` kulcs), ha a Mentések fül már ismeri.
+
+### Mit hagyunk ki (géphez kötött)
+- a prefix és az ISO abszolút útvonala;
+- a `wine_runner` abszolút útvonala;
+- a `prime_offload`;
+- az udisks-csatolás adatai.
+
+### "Beépített" vagy "saját" profil
+Ma a profilok a kódban vannak (`PROFILES`). A gombbal létrehozott profil inkább egy
+külön JSON fájlba kerülne az adatmappában (**saját profil**), amit a program a
+beépítettek mellé betölt: nem kell kódot átírni, a gomb azonnal használható. A
+beépítetté előléptetés külön lépés: a JSON kimásolása a kódba vagy a csomagba kerülő
+profilmappába.
+
+### Érdemes beletenni
+- **Megjegyzés mező**: a gépies beállítás nem fedi le a kézi lépéseket (GTA2: crack
+  bemásolása; Red Alert: 1.08-as patch).
+- **"Tesztelve" bejegyzés**: gép, Wine-verzió, dátum. Kapcsolódik a
+  `TAMOGATOTT_GEPEK_OTLET.md` ötlethez.
+
+### Nyitott kérdések
+- Hol legyen a saját profilok mappája (adatmappa `profiles/`)?
+- Ütközéskor (azonos `match`) a saját vagy a beépített profil nyerjen? (Javaslat: a saját.)
