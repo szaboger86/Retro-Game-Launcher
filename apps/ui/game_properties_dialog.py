@@ -4,9 +4,10 @@ import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import QUrl, Qt, Signal
-from PySide6.QtGui import QDesktopServices, QGuiApplication, QPixmap
+from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication, QPixmap, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QGroupBox,
     QPlainTextEdit,
@@ -25,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 
-from apps.core import crack_installer
+from apps.core import crack_installer, game_logs, prefix_isolation
 from apps.core.game_store import is_demo, set_demo
 from apps.core.wine_game_finder import find_game_candidates
 from apps.core.wine_settings import game_slug, wine_env_for_game, wine_prefix_path
@@ -206,6 +207,50 @@ class GamePropertiesDialog(QDialog):
             self.winecfg_button = QPushButton("Wine-konfiguráció megnyitása (winecfg)")
             self.winecfg_button.clicked.connect(self._open_winecfg)
 
+            self.isolation_label = QLabel()
+            self.isolation_label.setWordWrap(True)
+            self.isolation_button = QPushButton("Prefix elszigetelése...")
+            self.isolation_button.clicked.connect(self._isolate_prefix)
+            self._refresh_isolation_status()
+
+        # Naplók fül (minden játéknál: a Wine és a DOSBox kimenete is ide kerül)
+        self.logging_checkbox = QCheckBox("Naplózás ehhez a játékhoz")
+        self.logging_checkbox.setChecked(game_logs.logging_enabled(game))
+        self.logging_checkbox.setToolTip(
+            "A telepítés és a játék közbeni Wine / DOSBox kimenete naplófájlba kerül. "
+            "Nagy lehet, ezért kikapcsolható."
+        )
+
+        self.dxvk_verbose_checkbox = QCheckBox("Részletes DXVK-napló (információs sorok is)")
+        self.dxvk_verbose_checkbox.setChecked(bool(game.get(game_logs.DXVK_VERBOSE_KEY)))
+        self.dxvk_verbose_checkbox.setToolTip(
+            "Alapból a DXVK csak a figyelmeztetéseket és a hibákat írja a naplóba. "
+            "Hibakereséshez kapcsold be: ekkor a grafikus eszköz teljes leírása is bekerül."
+        )
+        self.dxvk_verbose_checkbox.setVisible(self._is_wine)
+        self.dxvk_verbose_checkbox.setEnabled(self.logging_checkbox.isChecked())
+        self.logging_checkbox.toggled.connect(self.dxvk_verbose_checkbox.setEnabled)
+
+        self.log_combo = QComboBox()
+        self.log_combo.currentIndexChanged.connect(self._show_selected_log)
+
+        self.log_path_edit = QLineEdit()
+        self.log_path_edit.setReadOnly(True)
+
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        monospace = QFont("monospace")
+        monospace.setStyleHint(QFont.StyleHint.Monospace)
+        self.log_view.setFont(monospace)
+
+        self.log_refresh_button = QPushButton("Frissítés")
+        self.log_refresh_button.clicked.connect(self._reload_logs)
+        self.log_folder_button = QPushButton("Mappa megnyitása")
+        self.log_folder_button.clicked.connect(self._open_log_folder)
+        self.log_delete_button = QPushButton("Napló törlése...")
+        self.log_delete_button.clicked.connect(self._delete_selected_log)
+
         # Mentések fül: a még nem mentett indítófájllal számol (nem Wine-os játéknál
         # a relatív helyek ehhez viszonyítanak).
         self.saves_tab = GameSavesTab(
@@ -252,6 +297,8 @@ class GamePropertiesDialog(QDialog):
             tabs.addTab(self.discs_tab, "Lemez")
 
         tabs.addTab(self.saves_tab, "Mentések")
+
+        tabs.addTab(self._build_logs_tab(), "Naplók")
 
         cancel_button = QPushButton("Mégse")
         cancel_button.clicked.connect(self.reject)
@@ -344,6 +391,12 @@ class GamePropertiesDialog(QDialog):
         layout.addWidget(self.wine_editor)
         layout.addWidget(self.winecfg_button)
         layout.addWidget(self.prefix_label)
+
+        isolation_box = QGroupBox("Saját mappáid elszigetelése")
+        isolation_layout = QVBoxLayout(isolation_box)
+        isolation_layout.addWidget(self.isolation_label)
+        isolation_layout.addWidget(self.isolation_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(isolation_box)
         layout.addStretch(1)
 
         scroll = QScrollArea()
@@ -352,6 +405,172 @@ class GamePropertiesDialog(QDialog):
         scroll.setWidget(content)
 
         return scroll
+
+    # --- prefix elszigetelése ---------------------------------------------
+
+    def _refresh_isolation_status(self) -> None:
+        prefix = wine_prefix_path(self._original_game)
+        links = prefix_isolation.linked_folders(prefix)
+
+        if prefix_isolation.user_dir(prefix) is None:
+            text, enabled = "A prefix még nem jött létre.", False
+        elif links:
+            names = ", ".join(sorted(links))
+            text = (
+                f"Ezek a prefix-mappák a saját mappáidra mutatnak: {names}. "
+                "A játék beállításai és mentései így a saját mappáidba (pl. ~/Dokumentumok) "
+                "kerülnek, és a prefix törlése után is ott maradnak."
+            )
+            enabled = True
+        else:
+            text, enabled = (
+                "A prefix el van szigetelve: a játék beállításai és mentései a prefixben vannak.",
+                False,
+            )
+
+        self.isolation_label.setText(text)
+        self.isolation_button.setEnabled(enabled)
+
+    def _isolate_prefix(self) -> None:
+        from apps.core.game_files import DRIVE_PREFIX, keep_paths_for
+
+        prefix = wine_prefix_path(self._original_game)
+        keep = [path for path in keep_paths_for(self._original_game) if not path.startswith(DRIVE_PREFIX)]
+        note = (
+            "\n\nA profil megőrzendő fájljait átmásolom a prefixbe:\n" + "\n".join(keep)
+            if keep
+            else ""
+        )
+
+        answer = QMessageBox.question(
+            self,
+            "Prefix elszigetelése",
+            "A prefix Dokumentumok, Asztal stb. mappái ezután nem a saját mappáidra mutatnak, "
+            "hanem a prefixen belüli, saját mappák lesznek. A saját mappáidból semmi nem törlődik."
+            + note
+            + "\n\nFolytatod?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        isolated = prefix_isolation.isolate_prefix(prefix, keep)
+        self._refresh_isolation_status()
+        QMessageBox.information(
+            self,
+            "Prefix elszigetelése",
+            "Elszigetelt mappák: " + ", ".join(isolated) if isolated else "Nem volt mit elszigetelni.",
+        )
+
+    # Ennyit töltünk be egy naplóból (a vége számít); a Wine-napló több száz MB is lehet.
+    LOG_VIEW_LIMIT = 2 * 1024 * 1024
+
+    def _build_logs_tab(self) -> QWidget:
+        form = QFormLayout()
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        form.addRow("", self.logging_checkbox)
+
+        if self._is_wine:
+            form.addRow("", self.dxvk_verbose_checkbox)
+        form.addRow("Napló kiválasztása:", self.log_combo)
+        form.addRow("Naplófájl helye:", self.log_path_edit)
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.log_refresh_button)
+        buttons.addWidget(self.log_folder_button)
+        buttons.addWidget(self.log_delete_button)
+        buttons.addStretch(1)
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.addLayout(form)
+        layout.addWidget(QLabel("Napló tartalma:"))
+        layout.addWidget(self.log_view, 1)
+        layout.addLayout(buttons)
+
+        self._reload_logs()
+        return tab
+
+    def _reload_logs(self) -> None:
+        selected = self.log_combo.currentData()
+        logs = game_logs.list_logs(self._original_game)
+
+        self.log_combo.blockSignals(True)
+        self.log_combo.clear()
+
+        for log in logs:
+            self.log_combo.addItem(log.label, str(log.path))
+
+        index = self.log_combo.findData(selected) if selected else -1
+        self.log_combo.setCurrentIndex(index if index >= 0 else (0 if logs else -1))
+        self.log_combo.blockSignals(False)
+
+        self.log_combo.setEnabled(bool(logs))
+        self.log_delete_button.setEnabled(bool(logs))
+        self._show_selected_log()
+
+    def _show_selected_log(self, _index: int = -1) -> None:
+        path_text = self.log_combo.currentData()
+
+        if not path_text:
+            self.log_path_edit.setText(str(game_logs.game_log_dir(self._original_game)))
+            self.log_view.setPlainText(
+                "Ehhez a játékhoz még nincs napló.\n\n"
+                "A telepítés és minden indítás külön naplófájlba kerül, ha a naplózás be van kapcsolva."
+                if self.logging_checkbox.isChecked()
+                else "A naplózás ennél a játéknál ki van kapcsolva."
+            )
+            return
+
+        path = Path(path_text)
+        self.log_path_edit.setText(str(path))
+
+        try:
+            size = path.stat().st_size
+
+            with path.open("rb") as handle:
+                if size > self.LOG_VIEW_LIMIT:
+                    handle.seek(size - self.LOG_VIEW_LIMIT)
+
+                text = handle.read().decode("utf-8", errors="replace")
+        except OSError as error:
+            self.log_view.setPlainText(f"Nem sikerült beolvasni a naplót:\n\n{error}")
+            return
+
+        if size > self.LOG_VIEW_LIMIT:
+            text = (
+                f"[A napló {size // (1024 * 1024)} MB, csak az utolsó "
+                f"{self.LOG_VIEW_LIMIT // (1024 * 1024)} MB látszik. "
+                "A teljes fájl a Mappa megnyitása gombbal érhető el.]\n\n" + text
+            )
+
+        self.log_view.setPlainText(text)
+        self.log_view.moveCursor(QTextCursor.MoveOperation.End)
+
+    def _open_log_folder(self) -> None:
+        folder = game_logs.game_log_dir(self._original_game)
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    def _delete_selected_log(self) -> None:
+        path_text = self.log_combo.currentData()
+
+        if not path_text:
+            return
+
+        answer = QMessageBox.question(
+            self,
+            "Napló törlése",
+            f"Törlöd ezt a naplót?\n\n{self.log_combo.currentText()}",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if answer == QMessageBox.StandardButton.Yes:
+            game_logs.delete_log(Path(path_text))
+            self._reload_logs()
 
     # --- adatok ------------------------------------------------------------
 
@@ -377,6 +596,11 @@ class GamePropertiesDialog(QDialog):
 
         if self.wine_editor is not None:
             updated_game["wine_settings"] = self.wine_editor.settings()
+
+        updated_game[game_logs.LOGGING_KEY] = self.logging_checkbox.isChecked()
+
+        if self._is_wine:
+            updated_game[game_logs.DXVK_VERBOSE_KEY] = self.dxvk_verbose_checkbox.isChecked()
 
         if self.discs_tab is not None:
             self.discs_tab.apply_to(updated_game)

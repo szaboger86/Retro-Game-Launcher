@@ -15,7 +15,21 @@ from pathlib import Path
 # így a kettő nem írja egymás játéklistáját, prefixeit.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-INSTALLED_DATA_DIR = Path.home() / ".local" / "share" / "retro-game-launcher"
+from apps.channel import (  # noqa: E402
+    CHANNEL_PREVIEW,
+    CHANNEL_STABLE,
+    PACKAGE_NAME,
+    package_name,
+)
+
+_SHARE_DIR = Path.home() / ".local" / "share"
+
+# A stabil és az előzetes (preview) csomag külön adatmappát használ.
+STABLE_DATA_DIR = _SHARE_DIR / package_name(CHANNEL_STABLE)
+PREVIEW_DATA_DIR = _SHARE_DIR / package_name(CHANNEL_PREVIEW)
+
+# Ennek a példánynak a "telepített" adatmappája (preview csomagban a preview-é).
+INSTALLED_DATA_DIR = _SHARE_DIR / PACKAGE_NAME
 DEV_DATA_DIR = PROJECT_ROOT / "dev-data"
 
 DATA_DIR_ENV = "RETRO_GAME_LAUNCHER_DATA_DIR"
@@ -39,14 +53,23 @@ def _resolve_data_dir() -> Path:
 # A felhasználó saját app-adat könyvtára.
 APP_DATA_DIR = _resolve_data_dir()
 
-# Igaz, ha ez nem a telepített, hanem a fejlesztői példány (nem a telepített adatokat használja).
-IS_DEV_INSTANCE = APP_DATA_DIR != INSTALLED_DATA_DIR
+# Melyik telepített csomag adatait használja ez a példány (forráskódból a --data
+# installed / preview kapcsolóval is lehet); None, ha egyikét sem (dev-data, egyedi mappa).
+if APP_DATA_DIR == STABLE_DATA_DIR:
+    DATA_PACKAGE: str | None = package_name(CHANNEL_STABLE)
+elif APP_DATA_DIR == PREVIEW_DATA_DIR:
+    DATA_PACKAGE = package_name(CHANNEL_PREVIEW)
+else:
+    DATA_PACKAGE = None
+
+# Igaz, ha a telepített program (stabil vagy preview) adatait használja.
+USES_INSTALLED_DATA = DATA_PACKAGE is not None
+
+# Igaz, ha ez nem egy telepített csomag adataival futó példány (dev-data vagy egyedi mappa).
+IS_DEV_INSTANCE = not USES_INSTALLED_DATA
 
 # Igaz, ha a program a forráskódból fut (nem a rendszerbe telepítve).
 IS_SOURCE_RUN = not _running_installed()
-
-# Igaz, ha a telepített program adatait használja (forráskódból is lehet: --data installed).
-USES_INSTALLED_DATA = APP_DATA_DIR == INSTALLED_DATA_DIR
 
 # Ebben lesznek a felvett játékok.
 GAMES_FILE = APP_DATA_DIR / "games.json"

@@ -26,6 +26,9 @@ Támogatott kulcsok (mind elhagyható):
   keep_paths       a prefix felhasználói mappájához (drive_c/users/<név>) viszonyított fájlok /
                    mappák, amik a "Játéklista mentése" exportba kerülnek és új prefixbe
                    visszamásolódnak (pl. game.cfg: felbontás)
+  config_values    {"felhasználói mappához (vagy C:/-rel a drive_c-hez) viszonyított fájl":
+                   {"kulcs": "érték"}}: minden indítás előtt beíródik a játék beállítófájljába;
+                   {screen_width} / {screen_height}: a kijelző natív felbontása
   executable       a játék indítófájlja a prefix drive_c mappájához viszonyítva
                    (felülírja a parancsikonból talált jelöltet)
   disable_sync     True: WINEESYNC=0 és WINEFSYNC=0
@@ -43,6 +46,7 @@ követik.
 from __future__ import annotations
 
 import copy
+import re
 
 
 DEFAULT_PROFILE_ID = "default"
@@ -88,6 +92,9 @@ PROFILES: dict[str, dict] = {
             "resolution": "1024x768",
             "fullscreen": True,
             "gamescope": True,
+            # 32 bites játékok (2001-2007): 64 bites prefixben a winetricks d3dx9-telepítése
+            # a syswow64 alatti regedit.exe-n múlik, ami gyakrabban akad el.
+            "arch": "win32",
             "winetricks": _D3DX9_ALL,
             "registry": [
                 {
@@ -129,6 +136,17 @@ PROFILES: dict[str, dict] = {
             # A DXVK nélkül a játék a Wine OpenGL-es wined3d-jén futna.
             "winetricks": ["vcrun2005", "vcrun2013", "dxvk"],
             "files": {"dxvk.conf": "d3d9.maxAvailableMemory = 8192\n"},
+            # Waylandon csak a kijelző natív felbontásán jó helyen az egér; minden indítás
+            # előtt beíródik. A g_startFirstTime = 0 nélkül a Crysis az első indításkor
+            # lefuttatja a hardverfelismerését, és a teljes game.cfg-t a gyári értékekkel
+            # (1024x768) írja újra; így a grafikai beállítások a menüben állíthatók.
+            "config_values": {
+                "Documents/My Games/Crysis/game.cfg": {
+                    "r_Width": "{screen_width}",
+                    "r_Height": "{screen_height}",
+                    "g_startFirstTime": "0",
+                },
+            },
             # A felbontás (game.cfg) és a játékosprofilok; a mentések (SaveGames) nagyok, kimaradnak.
             "keep_paths": [
                 "Documents/My Games/Crysis/game.cfg",
@@ -166,9 +184,12 @@ def suggest_profile(*texts: str) -> str:
     """A játék nevéből / fájlnevéből tippel profilt; nincs találat esetén az alapértelmezett."""
 
     haystack = " ".join(texts).lower()
+    # Szóközök, kötőjelek nélkül is: a "HarryPotter1.exe" is illeszkedjen a "harry potter"-re.
+    compact = re.sub(r"[^0-9a-záéíóöőúüű]", "", haystack)
 
     for profile_id, profile in PROFILES.items():
-        if any(keyword in haystack for keyword in profile["match"]):
-            return profile_id
+        for keyword in profile["match"]:
+            if keyword in haystack or re.sub(r"[^0-9a-záéíóöőúüű]", "", keyword) in compact:
+                return profile_id
 
     return DEFAULT_PROFILE_ID

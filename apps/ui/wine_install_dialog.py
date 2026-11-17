@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
@@ -31,10 +32,11 @@ from apps.core.iso_mount import (
     link_cdrom_drive,
     mount_iso,
 )
-from apps.core.game_store import APP_DATA_DIR
+from apps.core.game_logs import KIND_INSTALL, new_log_path
 from apps.core.logger import get_logger
 from apps.core.wine_game_finder import snapshot_exe_files
 from apps.core.wine_settings import (
+    WineSetupError,
     game_slug,
     apply_wine_settings,
     mark_drive_as_cdrom,
@@ -56,6 +58,8 @@ class _WineWorker(QThread):
     log = Signal(str)
     prepare_failed = Signal(str)
     installer_started = Signal()
+    # A prefix nem jött létre: a telepítő / játék sem indulhat (nem csak részleges hiba).
+    setup_fatal = Signal(str)
 
     def __init__(self, game: dict, installer_path: str | None, parent=None) -> None:
         super().__init__(parent)
@@ -106,6 +110,11 @@ class _WineWorker(QThread):
                 should_cancel=lambda: self._cancelled,
                 output=self.log.emit,
             )
+        except WineSetupError as error:
+            logger.warning("A Wine-prefix nem jött létre: %s", error)
+            self.log.emit(f"[HIBA] {error}")
+            self.setup_fatal.emit(str(error))
+            return
         except Exception as error:
             logger.warning("A Wine-beállítások előkészítése nem sikerült: %s", error)
             self.prepare_failed.emit(str(error))
@@ -174,8 +183,11 @@ class WineInstallDialog(QDialog):
         self.setMinimumWidth(640)
 
         self.error: str | None = None
+        # Igaz, ha a Wine-prefix nem jött létre (a hiba nem csak részleges).
+        self.fatal = False
         self._elapsed = 0
-        self._log_file = APP_DATA_DIR / "wine-setup.log"
+        # A játék saját, időbélyeges telepítési naplója (None, ha a naplózás ki van kapcsolva).
+        self._log_file: Path | None = new_log_path(game, KIND_INSTALL)
 
         self._label = QLabel("Indítás...")
         self._label.setWordWrap(True)
@@ -220,11 +232,13 @@ class WineInstallDialog(QDialog):
         layout.addWidget(self._log_view, 1)
         layout.addLayout(buttons)
 
-        try:
-            APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
-            self._log_file.write_text("", encoding="utf-8")
-        except OSError:
-            pass
+        if self._log_file is not None:
+            title = "Telepítés" if installer_path else "Wine előkészítése"
+            self._write_log_line(
+                f"# {game.get('name', '')} - {title}, "
+                f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                + (f"\n# Telepítő: {installer_path}" if installer_path else "")
+            )
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
@@ -232,9 +246,12 @@ class WineInstallDialog(QDialog):
 
         self._worker = _WineWorker(game, installer_path, self)
         self._worker.status.connect(self._label.setText)
-        self._worker.status.connect(lambda text: self._append_log(f"# {text}"))
+        self._worker.status.connect(
+            lambda text: self._append_log(f"# [{datetime.now().strftime('%H:%M:%S')}] {text}")
+        )
         self._worker.log.connect(self._append_log)
         self._worker.prepare_failed.connect(self._on_error)
+        self._worker.setup_fatal.connect(self._on_fatal)
         self._worker.finished.connect(self._on_finished)
         self._worker.installer_started.connect(self._enable_disc_swap)
 
@@ -337,6 +354,11 @@ class WineInstallDialog(QDialog):
     def _append_log(self, line: str) -> None:
         self._log_view.appendPlainText(line)
         self._log_view.moveCursor(QTextCursor.MoveOperation.End)
+        self._write_log_line(line)
+
+    def _write_log_line(self, line: str) -> None:
+        if self._log_file is None:
+            return
 
         try:
             with self._log_file.open("a", encoding="utf-8") as handle:
@@ -351,6 +373,10 @@ class WineInstallDialog(QDialog):
 
     def _on_error(self, message: str) -> None:
         self.error = message
+
+    def _on_fatal(self, message: str) -> None:
+        self.error = message
+        self.fatal = True
 
     def _on_finished(self) -> None:
         self._timer.stop()

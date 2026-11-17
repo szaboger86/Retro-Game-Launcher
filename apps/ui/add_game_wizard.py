@@ -460,8 +460,10 @@ class WineConfigPage(QWizardPage):
     def initializePage(self) -> None:
         data_page = self.wizard().game_data_page
 
+        # A teljes útvonal (a mappák neve is) számít: a telepítő gyakran csak "setup.exe",
+        # a játék neve viszont a mappában van.
         suggested = suggest_profile(
-            data_page.name_edit.text(), Path(data_page.executable_edit.text().strip()).name
+            data_page.name_edit.text(), data_page.executable_edit.text().strip()
         )
 
         if suggested == DEFAULT_PROFILE_ID:

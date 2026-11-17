@@ -13,9 +13,12 @@ from pathlib import Path
 
 import shutil
 
+from apps.core.logger import get_logger
+
 from apps.core.game_store import (
     APP_DATA_DIR,
     DATA_DIR_ENV,
+    DATA_PACKAGE,
     IS_DEV_INSTANCE,
     IS_SOURCE_RUN,
     USES_INSTALLED_DATA,
@@ -26,11 +29,18 @@ from apps.core.game_store import (
 
 APPLICATIONS_DIR = Path.home() / ".local" / "share" / "applications"
 
-# A fejlesztői példány saját parancsikon-fájlneveket használ, hogy ne írja felül
-# a telepített program ikonjait.
-DESKTOP_SUFFIX = "-dev" if IS_DEV_INSTANCE else ""
-DISPLAY_SUFFIX = " (dev)" if IS_DEV_INSTANCE else ""
+# A fejlesztői és az előzetes (preview) példány saját parancsikon-fájlneveket használ,
+# hogy ne írja felül a stabil program játék-ikonjait.
+if IS_DEV_INSTANCE:
+    DESKTOP_SUFFIX, DISPLAY_SUFFIX = "-dev", " (dev)"
+elif DATA_PACKAGE and DATA_PACKAGE.endswith("-preview"):
+    DESKTOP_SUFFIX, DISPLAY_SUFFIX = "-preview", " (preview)"
+else:
+    DESKTOP_SUFFIX, DISPLAY_SUFFIX = "", ""
 
+
+
+logger = get_logger(__name__)
 
 def _slugify_name(name: str) -> str:
     """
@@ -78,8 +88,12 @@ def launcher_exec_prefix() -> str:
 
     # A telepített program adataihoz tartozó parancsikon a telepített programot hívja,
     # akkor is, ha a forráskódból szerkesztjük (különben a forráskódra mutatna).
-    if IS_SOURCE_RUN and USES_INSTALLED_DATA and shutil.which("retro-game-launcher"):
-        return "retro-game-launcher"
+    if IS_SOURCE_RUN and DATA_PACKAGE and shutil.which(DATA_PACKAGE):
+        return DATA_PACKAGE
+
+    # Telepítve: a saját csomag parancsa (stabil vagy preview).
+    if not IS_SOURCE_RUN and DATA_PACKAGE:
+        return DATA_PACKAGE
 
     main_py = Path(__file__).resolve().parents[2] / "main.py"
 
@@ -106,6 +120,12 @@ def build_exec_command(
     game_stub = {"name": name, "wine_settings": wine_settings or {}}
     set_demo(game_stub, demo)
     launcher_type = launcher_type.strip().lower()
+
+    # A Wine-os és DOSBox-os parancsikon a launchert hívja (--launch): így ugyanaz fut, mint a
+    # programból (profil, prefix, Wine-verzió, ISO felcsatolása), és a kimenet a játék
+    # naplójába kerül. A környezet (pl. PATH) sem égetődik bele az Exec sorba.
+    if name and launcher_type in ("dosbox", "wine"):
+        return launcher_exec_prefix() + " --launch " + _quote_desktop_arg(name)
 
     if launcher_type == "dosbox":
         return f"dosbox {_quote_desktop_arg(executable_path)} -exit"
@@ -255,3 +275,51 @@ def create_desktop_icon_launcher(
     os.chmod(desktop_path, 0o755)
 
     return desktop_path
+
+
+def refresh_game_shortcuts(games: list[dict]) -> int:
+    """
+    A régi Wine-os / DOSBox-os parancsikonokat (amelyek közvetlenül a wine-t vagy a
+    dosbox-ot hívták) átírja a launcheren át indulóra (--launch), hogy a menüből
+    indított játék is naplózzon. Visszatérés: hány parancsikon frissült.
+    """
+
+    refreshed = 0
+
+    for game in games:
+        launcher_type = str(game.get("type", "")).strip().lower()
+
+        if launcher_type not in ("wine", "dosbox"):
+            continue
+
+        name = str(game.get("name", "")).strip()
+
+        if not name:
+            continue
+
+        new_exec = "Exec=" + build_exec_command(
+            str(game.get("executable_path", "")), launcher_type, name=name,
+            wine_settings=game.get("wine_settings"),
+        )
+
+        for key in ("desktop_path", "desktop_icon_path"):
+            value = str(game.get(key, "") or "").strip()
+            shortcut = Path(value).expanduser()
+
+            if not value or not shortcut.is_file():
+                continue
+
+            # Csak az Exec sor cserélődik, a fájl (neve, ikonja, helye) marad.
+            try:
+                lines = shortcut.read_text(encoding="utf-8").splitlines()
+
+                if any(line.startswith("Exec=") and " --launch " in line for line in lines):
+                    continue
+
+                lines = [new_exec if line.startswith("Exec=") else line for line in lines]
+                shortcut.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                refreshed += 1
+            except OSError as error:
+                logger.warning("A parancsikon frissítése nem sikerült (%s): %s", shortcut, error)
+
+    return refreshed

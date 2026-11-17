@@ -3,8 +3,10 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from apps.core import midi_service
 from apps.core.game_store import APP_DATA_DIR
+from apps.core.logger import CLEANUP_LABELS, CLEANUP_MODES
 from apps.core.wine_settings import WINE_PREFIXES_DIR
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
 from apps.ui.theme import THEME_DARK, THEME_LIGHT
@@ -156,9 +159,31 @@ class SettingsDialog(QDialog):
         note.setWordWrap(True)
         box_layout.addWidget(note)
 
+        # A launcher saját naplója; a játékok naplói a játék Tulajdonságok > Naplók fülén.
+        self.log_cleanup_combo = QComboBox()
+
+        for mode in CLEANUP_MODES:
+            self.log_cleanup_combo.addItem(CLEANUP_LABELS[mode], mode)
+
+        self.log_cleanup_combo.setCurrentIndex(
+            max(0, self.log_cleanup_combo.findData(self._settings.get("log_cleanup")))
+        )
+
+        log_box = QGroupBox("A launcher naplója")
+        log_form = QFormLayout(log_box)
+        log_form.addRow("Napló törlése:", self.log_cleanup_combo)
+        log_note = QLabel(
+            "A napló a program indításakor törlődik, ha a választott időköz letelt. "
+            "Kézzel a Súgó > Napló megnyitása ablakban törölhető. "
+            "A játékok naplói a játék Tulajdonságok ablakának Naplók fülén vannak."
+        )
+        log_note.setWordWrap(True)
+        log_form.addRow(log_note)
+
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.addWidget(box)
+        layout.addWidget(log_box)
         layout.addStretch()
 
         return page
@@ -247,7 +272,7 @@ class SettingsDialog(QDialog):
             QMessageBox.warning(
                 self,
                 "MIDI-szolgáltatás",
-                "A szolgáltatás nem indult el. Részletek: ~/.local/share/retro-game-launcher/fluidsynth.log",
+                f"A szolgáltatás nem indult el. Részletek: {APP_DATA_DIR / 'fluidsynth.log'}",
             )
 
         self._refresh_midi_status()
@@ -261,5 +286,10 @@ class SettingsDialog(QDialog):
     def _accept(self) -> None:
         self._settings["view_mode"] = VIEW_LIST if self.list_radio.isChecked() else VIEW_GRID
         self._settings["theme"] = THEME_LIGHT if self.light_radio.isChecked() else THEME_DARK
+        self._settings["log_cleanup"] = self.log_cleanup_combo.currentData()
+
+        # A napló törlésekor (a logger) a log_cleared_at időközben változhatott.
+        current = load_settings()
+        self._settings["log_cleared_at"] = current.get("log_cleared_at")
         save_settings(self._settings)
         self.accept()
