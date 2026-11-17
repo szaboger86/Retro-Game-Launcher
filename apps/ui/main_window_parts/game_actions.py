@@ -466,12 +466,14 @@ def properties_selected_game(window):
         return
 
     updated_game = dialog.data()
-    move_game_logs(game, updated_game)
 
     for index, other_game in enumerate(window.games):
         if index != row and same_identity(updated_game, other_game):
             QMessageBox.warning(window, "Duplikált játék", _duplicate_name_message(updated_game))
             return
+
+    # Csak az elfogadott (nem ütköző) átnevezésnél követi a naplómappa az új nevet.
+    move_game_logs(game, updated_game)
 
     if dialog.should_create_menu_shortcut():
         desktop_path = _create_shortcut_safely(

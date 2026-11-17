@@ -23,6 +23,7 @@ from apps.core.game_store import (
     IS_SOURCE_RUN,
     USES_INSTALLED_DATA,
     display_name,
+    is_demo,
     set_demo,
 )
 
@@ -124,8 +125,10 @@ def build_exec_command(
     # A Wine-os és DOSBox-os parancsikon a launchert hívja (--launch): így ugyanaz fut, mint a
     # programból (profil, prefix, Wine-verzió, ISO felcsatolása), és a kimenet a játék
     # naplójába kerül. A környezet (pl. PATH) sem égetődik bele az Exec sorba.
+    # A megjelenített név kell ("Játék (Demó)"): a puszta névre a --launch a teljes
+    # verziót választaná, ha a demó is a listában van.
     if name and launcher_type in ("dosbox", "wine"):
-        return launcher_exec_prefix() + " --launch " + _quote_desktop_arg(name)
+        return launcher_exec_prefix() + " --launch " + _quote_desktop_arg(display_name(game_stub))
 
     if launcher_type == "dosbox":
         return f"dosbox {_quote_desktop_arg(executable_path)} -exit"
@@ -279,9 +282,10 @@ def create_desktop_icon_launcher(
 
 def refresh_game_shortcuts(games: list[dict]) -> int:
     """
-    A régi Wine-os / DOSBox-os parancsikonokat (amelyek közvetlenül a wine-t vagy a
-    dosbox-ot hívták) átírja a launcheren át indulóra (--launch), hogy a menüből
-    indított játék is naplózzon. Visszatérés: hány parancsikon frissült.
+    A Wine-os / DOSBox-os parancsikonok Exec sorát a mostani alakra hozza: a régiek
+    közvetlenül a wine-t vagy a dosbox-ot hívták, a demóké pedig a puszta nevet adta át.
+    Így a menüből indított játék is naplóz, és a demó parancsikonja a demót indítja.
+    Visszatérés: hány parancsikon frissült.
     """
 
     refreshed = 0
@@ -299,7 +303,7 @@ def refresh_game_shortcuts(games: list[dict]) -> int:
 
         new_exec = "Exec=" + build_exec_command(
             str(game.get("executable_path", "")), launcher_type, name=name,
-            wine_settings=game.get("wine_settings"),
+            wine_settings=game.get("wine_settings"), demo=is_demo(game),
         )
 
         for key in ("desktop_path", "desktop_icon_path"):
@@ -313,7 +317,7 @@ def refresh_game_shortcuts(games: list[dict]) -> int:
             try:
                 lines = shortcut.read_text(encoding="utf-8").splitlines()
 
-                if any(line.startswith("Exec=") and " --launch " in line for line in lines):
+                if new_exec in lines:
                     continue
 
                 lines = [new_exec if line.startswith("Exec=") else line for line in lines]
