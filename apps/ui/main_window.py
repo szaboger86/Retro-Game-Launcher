@@ -71,6 +71,7 @@ from apps.ui.main_window_parts.window_actions import (
     show_first_run,
     show_help,
     show_log,
+    show_supported_games,
 )
 
 
@@ -362,6 +363,14 @@ class MainWindow(QMainWindow):
         """
 
         show_help(self)
+
+    # Támogatott játékok:
+    def _show_supported_games(self):
+        """
+        Az eddig sikeresen kipróbált játékok listájának megjelenítése.
+        """
+
+        show_supported_games(self)
 
     # Napló:
     def _show_log(self):
