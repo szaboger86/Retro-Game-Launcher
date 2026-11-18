@@ -7,14 +7,30 @@ játékbejegyzésekből és a docs/ mappa tapasztalati leírásaiból valók.
 
 Ha egy játéknak van saját profilja (wine_profiles.py), a felvételkor a profil
 automatikusan beállítja az itt leírtakat.
+
+A lista szerkeszthető (Súgó > Támogatott játékok): az adatmappa supported_games.json
+fájljába mentődik (a telepített és a fejlesztői példány saját listát kap). Amíg a fájl
+nem létezik, a lenti gyári lista érvényes; a gyári lista visszaállítása törli a fájlt.
 """
 
 from __future__ import annotations
 
+import copy
+import json
 from dataclasses import dataclass, field
 
+from apps.core.game_store import APP_DATA_DIR
+from apps.core.logger import get_logger
 
-@dataclass(frozen=True)
+
+logger = get_logger(__name__)
+
+SUPPORTED_GAMES_FILE = APP_DATA_DIR / "supported_games.json"
+
+RUNNERS = ("Wine", "DOSBox")
+
+
+@dataclass
 class SupportedGame:
     name: str
     year: str
@@ -23,15 +39,97 @@ class SupportedGame:
     settings: list[tuple[str, str]]  # (beállítás, érték) párok a megjelenítéshez
     notes: list[str] = field(default_factory=list)
 
+    def to_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "year": self.year,
+            "runner": self.runner,
+            "profile": self.profile,
+            "settings": [[key, value] for key, value in self.settings],
+            "notes": list(self.notes),
+        }
 
-@dataclass(frozen=True)
+    @classmethod
+    def from_dict(cls, data: dict) -> "SupportedGame":
+        settings = []
+
+        for pair in data.get("settings") or []:
+            if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                settings.append((str(pair[0]), str(pair[1])))
+
+        return cls(
+            name=str(data.get("name") or "").strip() or "Névtelen játék",
+            year=str(data.get("year") or "").strip(),
+            runner=data.get("runner") if data.get("runner") in RUNNERS else RUNNERS[0],
+            profile=str(data["profile"]) if data.get("profile") else None,
+            settings=settings,
+            notes=[str(note) for note in data.get("notes") or [] if str(note).strip()],
+        )
+
+
+@dataclass
 class SupportedCategory:
     title: str
     description: str
     games: list[SupportedGame]
 
+    def to_dict(self) -> dict:
+        return {
+            "title": self.title,
+            "description": self.description,
+            "games": [game.to_dict() for game in self.games],
+        }
 
-SUPPORTED_CATEGORIES: list[SupportedCategory] = [
+    @classmethod
+    def from_dict(cls, data: dict) -> "SupportedCategory":
+        return cls(
+            title=str(data.get("title") or "").strip() or "Névtelen kategória",
+            description=str(data.get("description") or "").strip(),
+            games=[
+                SupportedGame.from_dict(game)
+                for game in data.get("games") or []
+                if isinstance(game, dict)
+            ],
+        )
+
+
+def load_categories() -> list[SupportedCategory]:
+    """A szerkesztett lista, vagy ha még nincs (vagy hibás), a gyári lista másolata."""
+
+    try:
+        data = json.loads(SUPPORTED_GAMES_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return copy.deepcopy(DEFAULT_CATEGORIES)
+    except (OSError, json.JSONDecodeError) as error:
+        logger.warning("A támogatott játékok listája nem olvasható (%s), gyári lista", error)
+        return copy.deepcopy(DEFAULT_CATEGORIES)
+
+    if not isinstance(data, list):
+        return copy.deepcopy(DEFAULT_CATEGORIES)
+
+    return [SupportedCategory.from_dict(item) for item in data if isinstance(item, dict)]
+
+
+def save_categories(categories: list[SupportedCategory]) -> None:
+    APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    SUPPORTED_GAMES_FILE.write_text(
+        json.dumps([category.to_dict() for category in categories], ensure_ascii=False, indent=4),
+        encoding="utf-8",
+    )
+
+
+def reset_to_defaults() -> list[SupportedCategory]:
+    """Törli a szerkesztett listát; utána újra a gyári lista érvényes."""
+
+    try:
+        SUPPORTED_GAMES_FILE.unlink()
+    except FileNotFoundError:
+        pass
+
+    return copy.deepcopy(DEFAULT_CATEGORIES)
+
+
+DEFAULT_CATEGORIES: list[SupportedCategory] = [
     SupportedCategory(
         title="DOS (DOSBox)",
         description="MS-DOS-os játékok. Nem kell hozzájuk Wine, a DOSBox futtatja őket.",
