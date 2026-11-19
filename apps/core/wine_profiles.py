@@ -133,6 +133,8 @@ PROFILES: dict[str, dict] = {
             "gamescope": True,
             "arch": "win32",
             "disable_sync": True,
+            # Az ISO AUTORUN.EXE-je csak egy menü; a Win95-ös telepítő közvetlenül indítható.
+            "installer": "SETUP95/SETUP.EXE",
         },
     },
     "worms2": {
