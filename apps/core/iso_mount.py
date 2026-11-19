@@ -363,44 +363,144 @@ def link_cdrom_drive(prefix: Path, source: Path, letter: str = ISO_DRIVE_LETTER)
         device_link.symlink_to(device)
 
 
-def find_installer(root: Path) -> Path | None:
+def _resolve_on_disc(root: Path, relative_path: str) -> Path | None:
+    """A lemezen lévő (Windows-stílusú, kis-nagybetűtől független) útvonal feloldása."""
+
+    current = root
+
+    for part in (part for part in re.split(r"[\\/]+", relative_path.strip()) if part):
+        try:
+            current = next(child for child in current.iterdir() if child.name.lower() == part.lower())
+        except (StopIteration, OSError):
+            return None
+
+    return current if current.is_file() else None
+
+
+# Az InstallShield 3-5 telepítő (setup.exe) mellett ezek közül legalább egy ott van.
+_INSTALLSHIELD_MARKERS = ("data1.cab", "_inst32i.ex_", "setup.ins", "setup.inx", "_setup.dll")
+
+# Ezekben a mappákban kiegészítők telepítői vannak (DirectX, Internet Explorer, javítások),
+# nem a játéké.
+_SKIPPED_DIRS = ("directx", "dx", "ie", "patches", "patch", "extras", "redist", "_help", "sw")
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="latin-1")
+    except OSError:
+        return ""
+
+
+def _setup_now_installer(root: Path, entries: dict[str, Path]) -> Path | None:
     """
-    Megkeresi az ISO telepítőjét: először az autorun.inf "open=" sorát nézi,
-    utána a szokásos neveket (setup.exe, install.exe ...) a gyökérben.
+    A "Setup.Now" autorun-menü (pl. Worms 2) a Now.ini [Setup] EXE= sorából indítja a
+    játék valódi telepítőjét; ezt olvassuk ki a menü megkerülésével.
+    """
+
+    now_ini = entries.get("now.ini")
+
+    if now_ini is None:
+        return None
+
+    section = re.search(r"^\s*\[setup\]\s*$(.*?)(?=^\s*\[|\Z)", _read_text(now_ini),
+                        re.IGNORECASE | re.MULTILINE | re.DOTALL)
+    match = section and re.search(r"^\s*exe\s*=\s*\"?([^\"\r\n]+?\.exe)", section.group(1),
+                                  re.IGNORECASE | re.MULTILINE)
+
+    return _resolve_on_disc(root, match.group(1)) if match else None
+
+
+def _is_menu_program(target: Path, entries: dict[str, Path]) -> bool:
+    """
+    Az autorun egy Flash/Shockwave-menüre mutat-e (nem a telepítőre). Ezek a menük Wine
+    alatt a Flash/Shockwave Player telepítését kérik, és nem használhatók.
+    """
+
+    name = target.name.lower()
+
+    if name.endswith(".now.exe"):
+        return True
+
+    flash_files = ("swflash.ocx", "flash.ocx", "swdir.dll")
+    return any(flash in entries for flash in flash_files)
+
+
+def _installshield_setup(root: Path, depth: int = 3) -> Path | None:
+    """Az első InstallShield-telepítő (setup.exe a .cab-jai mellett) az almappákban."""
+
+    queue = [(root, 0)]
+
+    while queue:
+        folder, level = queue.pop(0)
+
+        try:
+            children = sorted(folder.iterdir(), key=lambda child: child.name.lower())
+        except OSError:
+            continue
+
+        names = {child.name.lower(): child for child in children}
+
+        if "setup.exe" in names and any(marker in names for marker in _INSTALLSHIELD_MARKERS):
+            return names["setup.exe"]
+
+        if level < depth:
+            queue.extend(
+                (child, level + 1)
+                for child in children
+                if child.is_dir() and child.name.lower() not in _SKIPPED_DIRS
+            )
+
+    return None
+
+
+def find_installer(root: Path, preferred: str | None = None) -> Path | None:
+    """
+    Megkeresi az ISO telepítőjét, ebben a sorrendben:
+
+    1. a profil által megadott útvonal (`preferred`, a lemez gyökeréhez viszonyítva),
+    2. a "Setup.Now" menü Now.ini fájljában megadott telepítő,
+    3. az autorun.inf "open=" sora, ha az nem egy Flash/Shockwave-menü,
+    4. menü esetén az almappák InstallShield-telepítője,
+    5. a szokásos nevek (setup.exe, install.exe ...) a gyökérben.
     """
 
     root = Path(root)
+
+    if preferred:
+        found = _resolve_on_disc(root, preferred)
+
+        if found is not None:
+            return found
 
     try:
         entries = {child.name.lower(): child for child in root.iterdir()}
     except OSError:
         return None
 
+    found = _setup_now_installer(root, entries)
+
+    if found is not None:
+        return found
+
     autorun = entries.get("autorun.inf")
 
     if autorun is not None:
-        try:
-            text = autorun.read_text(encoding="latin-1")
-        except OSError:
-            text = ""
+        match = re.search(r"^\s*open\s*=\s*\"?([^\"\r\n,]+?\.exe)", _read_text(autorun),
+                          re.IGNORECASE | re.MULTILINE)
+        found = _resolve_on_disc(root, match.group(1)) if match else None
 
-        match = re.search(r"^\s*open\s*=\s*\"?([^\"\r\n,]+?\.exe)", text, re.IGNORECASE | re.MULTILINE)
+        if found is not None:
+            if not _is_menu_program(found, entries):
+                return found
 
-        if match:
-            relative = [part for part in re.split(r"[\\/]+", match.group(1).strip()) if part]
-            current = root
+            # A menü mellett a gyökérben lévő setup.exe gyakran a menü saját telepítője
+            # (pl. Visual Basic-futtatókörnyezet), ezért előbb az almappákat nézzük.
+            logger.info("Az autorun egy menüprogram (%s), a valódi telepítőt keresem", found.name)
+            found = _installshield_setup(root)
 
-            for part in relative:
-                try:
-                    current = next(
-                        child for child in current.iterdir() if child.name.lower() == part.lower()
-                    )
-                except (StopIteration, OSError):
-                    current = None
-                    break
-
-            if current is not None and current.is_file():
-                return current
+            if found is not None:
+                return found
 
     for name in _INSTALLER_NAMES:
         if name in entries:

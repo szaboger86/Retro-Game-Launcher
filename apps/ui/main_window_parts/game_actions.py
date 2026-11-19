@@ -148,6 +148,7 @@ def run_wine_installer_and_find_game(window, game_data, installer_path):
     game_data["installer_path"] = installer_path
     game_data["executable_path"] = chosen
 
+    _offer_addons_after_install(window, game_data, installer_path)
     _offer_crack_after_install(window, game_data, installer_path)
 
     # A mentett, módosított fájlok (pl. a játék mappájában a .cfg) visszakerülnek.
@@ -160,6 +161,78 @@ def run_wine_installer_and_find_game(window, game_data, installer_path):
             logger.info("%d mentett játékfájl visszamásolva a telepítés után.", restored)
     except OSError as error:
         logger.warning("A mentett játékfájlok visszamásolása nem sikerült: %s", error)
+
+
+def _offer_addons_after_install(window, game_data, installer_path):
+    """
+    A profil "addons" kiegészítőit (pl. Worms 2 -> Worms2 Plus) az alapjáték után
+    ugyanabba a prefixbe telepíti. A telepítőt a játék ISO-jának mappájában keresi;
+    ha nincs ott, tallózni lehet. Mindig rákérdez, magától nem telepít.
+    """
+
+    from apps.core.game_addons import addons_for, find_addon_file, search_dirs
+
+    dirs = search_dirs(game_data, installer_path)
+
+    for addon in addons_for(game_data.get("wine_settings")):
+        found = find_addon_file(addon, dirs)
+        intro = f"A játék profilja szerint a(z) {addon.label} kiegészítőt is érdemes feltelepíteni."
+
+        if addon.description:
+            intro += f"\n\n{addon.description}"
+
+        if found is not None:
+            answer = QMessageBox.question(
+                window,
+                addon.label,
+                f"{intro}\n\nMegtaláltam a telepítőjét:\n{found}\n\nTelepítsem most?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+
+            if answer != QMessageBox.StandardButton.Yes:
+                continue
+        else:
+            box = QMessageBox(window)
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setWindowTitle(addon.label)
+            box.setText(
+                f"{intro}\n\nA telepítőjét ({addon.pattern}) nem találtam a játék "
+                "lemezképe mellett. Megkeresed?"
+            )
+            browse = box.addButton("Tallózás...", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Kihagyás", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+
+            if box.clickedButton() is not browse:
+                continue
+
+            selected, _ = QFileDialog.getOpenFileName(
+                window,
+                f"{addon.label} telepítője",
+                str(dirs[0]) if dirs else str(Path.home()),
+                f"{addon.label} ({addon.pattern});;Windows-programok (*.exe);;Minden fájl (*)",
+            )
+
+            if not selected:
+                continue
+
+            found = Path(selected)
+
+        dialog = WineInstallDialog(game_data, str(found), window)
+        dialog.exec()
+
+        if dialog.error:
+            QMessageBox.warning(
+                window,
+                addon.label,
+                f"A(z) {addon.label} telepítése közben hiba történt:\n\n{dialog.error}",
+            )
+        elif not dialog.was_cancelled:
+            installed = game_data.setdefault("addons_installed", [])
+
+            if addon.label not in installed:
+                installed.append(addon.label)
 
 
 def _offer_crack_after_install(window, game_data, installer_path):

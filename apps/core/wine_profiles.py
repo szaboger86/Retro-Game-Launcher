@@ -31,6 +31,15 @@ Támogatott kulcsok (mind elhagyható):
                    {screen_width} / {screen_height}: a kijelző natív felbontása
   executable       a játék indítófájlja a prefix drive_c mappájához viszonyítva
                    (felülírja a parancsikonból talált jelöltet)
+  installer        ISO-s telepítésnél a telepítő a lemez gyökeréhez viszonyítva
+                   (felülírja az autorun.inf / setup.exe alapján talált jelöltet)
+  wine_mono        True: a prefix létrehozásakor a Wine-hoz illő Wine Mono (.NET) is
+                   települ (letöltés a ~/.cache/wine-ba, apps/core/wine_mono.py)
+  addons           az alapjáték után telepítendő kiegészítők (javítócsomag, mod):
+                   [{"label": "név", "pattern": "fájlnévminta*.exe", "description": "..."}];
+                   a launcher a telepítő (ISO) mappájában keresi, és felajánlja a telepítését
+  install_note     rövid tájékoztató (egyszerű HTML) a játék-felvétel varázsló Befejezés
+                   oldalán, telepítős Wine-játéknál: mire figyeljen a felhasználó telepítés közben
   disable_sync     True: WINEESYNC=0 és WINEFSYNC=0
   prime_offload    True: az NVIDIA dGPU használata hibrid grafikán (PRIME)
   gamescope        True: a játék képét gamescope-pal skálázza teljes képernyőre
@@ -119,6 +128,59 @@ PROFILES: dict[str, dict] = {
             "gamescope": True,
             "arch": "win32",
             "disable_sync": True,
+        },
+    },
+    "worms2": {
+        "label": "Worms 2 + Worms2 Plus (cnc-ddraw, zene fájlból)",
+        "match": ["worms 2", "worms2"],
+        "settings": {
+            # A 2026-11-19-i ThinkPad-teszt szerint működő recept (docs/WORMS2_WINE_TAPASZTALATOK.md):
+            # CD-ről az alapjáték (AUTORUN/GAME/SETUP.EXE), utána a Worms2 Plus 1.7.1 ugyanebbe
+            # a prefixbe. A rendszer Wine-jával (Debian 10.0), alapértelmezett 64 bites prefixben fut.
+            "windows_version": "win10",
+            "arch": "win64",
+            # A Plus csomag cnc-ddraw-ja skáláz a teljes képernyőre (ddraw.ini), és a
+            # wkReSolution a kijelző natív felbontásán rajzolja a pályát: gamescope nem kell.
+            "resolution": "640x480",
+            "fullscreen": True,
+            "gamescope": False,
+            # A játék mappájában lévő DLL-ek kellenek a Wine beépítettjei helyett:
+            # ddraw = cnc-ddraw, winmm = a CD-zene a Music/ mappa ogg/flac fájljaiból,
+            # dsound / wsock32 = a Plus hang- és hálózati javításai.
+            "env": {"WINEDLLOVERRIDES": "ddraw,winmm,dsound,wsock32=n,b"},
+            # A frontend.exe a menü; ebből indul a worms2.exe.
+            "executable": "Team17/Worms2/frontend.exe",
+            # A Plus .NET-es segédprogramjaihoz (start.exe, settings.exe, a telepítő utolsó
+            # lépése) kell; a Plus telepítése előtt már a prefixben kell lennie.
+            "wine_mono": True,
+            # A cnc-ddraw, a zene fájlból és a javítások a Plus csomagban vannak; nélküle a
+            # játék Waylanden kicsi, színhibás és zene nélküli. Ugyanabba a prefixbe kell,
+            # a meglévő C:\Team17\Worms2 telepítést keresi.
+            "addons": [
+                {
+                    "label": "Worms2 Plus",
+                    "pattern": "Worms2_Plus*.exe",
+                    "description": (
+                        "Közösségi javítócsomag: teljes képernyő (cnc-ddraw), zene CD nélkül, "
+                        "hálózati javítások. Nélküle a játék Wine alatt alig használható."
+                    ),
+                },
+            ],
+            "install_note": (
+                "A telepítés több lépésből áll:"
+                "<ol>"
+                "<li>Az alapjáték telepítője: a célmappa maradjon <b>C:\\Team17\\Worms2</b>.</li>"
+                "<li>A telepítés végén megnyílik a CD indítóablaka. <b>Ebből még ne indítsd "
+                "a játékot</b>, csak zárd be: a szükséges javítások még nincsenek fent.</li>"
+                "<li>Válaszd ki a játék indítófájlját (<b>frontend.exe</b>).</li>"
+                "<li>A launcher felajánlja a <b>Worms2 Plus</b> telepítését: fogadd el. "
+                "A telepítője a játék mappáját magától megtalálja.</li>"
+                "</ol>"
+                "Ezután a játék már a launcherből indítható."
+            ),
+            # A lemez autorun-ja (Setup.now.exe) Flash/Shockwave-menü, Wine alatt használhatatlan;
+            # a játék valódi telepítője (InstallShield) ez.
+            "installer": "AUTORUN/GAME/SETUP.EXE",
         },
     },
     "crysis": {
