@@ -106,6 +106,21 @@ PROFILES: dict[str, dict] = {
             ],
         },
     },
+    "red-alert": {
+        "label": "Red Alert (Windows 95, 640x400, gamescope)",
+        "match": ["red alert", "redalert"],
+        "settings": {
+            # A 2026-11-17-i teszt szerint működő beállítás (Wayland + X11).
+            "windows_version": "win95",
+            # A játék 640x400-ban rajzol; a gamescope belső felbontásának ezzel kell
+            # egyeznie, különben a kép a bal felső sarokba kerül.
+            "resolution": "640x400",
+            "fullscreen": True,
+            "gamescope": True,
+            "arch": "win32",
+            "disable_sync": True,
+        },
+    },
     "crysis": {
         "label": "Crysis (64 bit, Esync/Fsync nélkül)",
         "match": ["crysis"],

@@ -69,6 +69,10 @@ def setup_menus(window):
     help_topics_action.triggered.connect(window._show_help)
     help_menu.addAction(help_topics_action)
 
+    supported_games_action = QAction("Támogatott játékok...", window)
+    supported_games_action.triggered.connect(window._show_supported_games)
+    help_menu.addAction(supported_games_action)
+
     first_run_action = QAction("Első lépések (varázsló)...", window)
     first_run_action.triggered.connect(window._show_first_run)
     help_menu.addAction(first_run_action)

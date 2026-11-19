@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QMessageBox
 from apps.core.game_store import APP_DATA_DIR
 from apps.version_info import APP_DISPLAY_NAME, CHANNEL_LABEL, CURRENT_STATE
 from apps.ui.log_dialog import LogDialog
+from apps.ui.supported_games_dialog import SupportedGamesDialog
 
 # Beállítások ablak:
 def open_settings(window):
@@ -101,4 +102,13 @@ def show_log(window):
     """
 
     dialog = LogDialog(window)
+    dialog.exec()
+
+
+def show_supported_games(window):
+    """
+    Az eddig sikeresen kipróbált játékok (Súgó > Támogatott játékok).
+    """
+
+    dialog = SupportedGamesDialog(window)
     dialog.exec()
