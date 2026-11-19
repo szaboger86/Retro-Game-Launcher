@@ -9,7 +9,9 @@ beállítások a tesztelt, szaggatásmentes változatot adják (nagyobb puffer, 
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -27,6 +29,41 @@ LOG_FILE = APP_DATA_DIR / "fluidsynth.log"
 
 # -z a puffer mérete: 512-nél szaggatott, 1024-nél hibátlan volt (Lenovo LOQ, PipeWire).
 AUDIO_BUFFER = 1024
+
+
+# A Debian fluidsynth csomagja felhasználói szolgáltatást is hoz (fluidsynth.service),
+# ami bejelentkezéskor indul. Az alapbeállítása (/etc/default/fluidsynth) nem ad meg
+# hangkimenetet, ezért az ALSA "default"-ot nyitná, amit a PipeWire foglal: a
+# FluidSynth "Failed to create the audio driver" után hang nélkül fut tovább, a Wine
+# MIDI-je megérkezik, de nem szól (2026-11-19, DCCD002). A felhasználói beállítás
+# (~/.config/fluidsynth) felülírja, a drop-in pedig a PipeWire után indítja.
+SERVICE = "fluidsynth.service"
+CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+USER_CONFIG = CONFIG_HOME / "fluidsynth"
+SERVICE_DROPIN = CONFIG_HOME / "systemd" / "user" / f"{SERVICE}.d" / "retro-game-launcher.conf"
+
+STATUS_OK = "ok"            # fut, és van hangkimenete
+STATUS_SILENT = "silent"    # fut, de nincs hangkimenete (nem szól)
+STATUS_STOPPED = "stopped"  # nem fut
+STATUS_UNKNOWN = "unknown"  # fut, de a hangkimenet nem ellenőrizhető (nincs pactl)
+
+_USER_CONFIG_TEXT = f"""# FluidSynth felhasználói beállítás (a /etc/default/fluidsynth felülírása),
+# a Retro Game Launcher írta. A Debian alapbeállítása hangkimenet nélkül indul
+# (ALSA "default"), azt a PipeWire foglalja, ezért nem szól. Ezek a launcher
+# tesztelt értékei: PulseAudio/PipeWire kimenet, ALSA-szekvenszer bemenet
+# (Wine MIDI), {AUDIO_BUFFER}-es puffer (512-nél szaggatott), reverb és chorus kikapcsolva.
+OTHER_OPTS='-a pulseaudio -m alsa_seq -r 48000 -z {AUDIO_BUFFER} -c 4 -R 0 -C 0'
+"""
+
+_DROPIN_TEXT = """# A Retro Game Launcher írta: a FluidSynth csak a PipeWire hangszervere után
+# induljon, különben bejelentkezéskor nem találja a hangkimenetet.
+[Unit]
+After=pipewire-pulse.service wireplumber.service
+Wants=pipewire-pulse.service wireplumber.service
+
+[Service]
+ExecStartPre=/bin/sleep 3
+"""
 
 
 def is_installed() -> bool:
@@ -87,3 +124,142 @@ def stop() -> bool:
                 return True
 
     return not is_running()
+
+
+def _has_audio_stream() -> bool | None:
+    """Van-e a FluidSynth-nek hangfolyama a PipeWire/PulseAudio-ban; None, ha nem ellenőrizhető."""
+
+    if shutil.which("pactl") is None:
+        return None
+
+    try:
+        result = subprocess.run(
+            ["pactl", "-f", "json", "list", "sink-inputs"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        streams = json.loads(result.stdout or "[]") if result.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+    if streams is None:
+        return None
+
+    for stream in streams:
+        properties = stream.get("properties") or {}
+
+        if (
+            properties.get("application.process.binary") == "fluidsynth"
+            or str(properties.get("application.name", "")).lower() == "fluidsynth"
+        ):
+            return True
+
+    return False
+
+
+def audio_status() -> str:
+    """A szintetizátor állapota: STATUS_OK / STATUS_SILENT / STATUS_STOPPED / STATUS_UNKNOWN."""
+
+    if not is_running():
+        return STATUS_STOPPED
+
+    stream = _has_audio_stream()
+
+    if stream is None:
+        return STATUS_UNKNOWN
+
+    return STATUS_OK if stream else STATUS_SILENT
+
+
+def _systemctl(*args: str) -> subprocess.CompletedProcess | None:
+    if shutil.which("systemctl") is None:
+        return None
+
+    try:
+        return subprocess.run(
+            ["systemctl", "--user", *args], capture_output=True, text=True, timeout=30
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def service_active() -> bool:
+    """Igaz, ha a rendszer (Debian-csomag) felhasználói FluidSynth-szolgáltatása fut."""
+
+    result = _systemctl("is-active", SERVICE)
+    return result is not None and result.stdout.strip() == "active"
+
+
+def _has_ordering_dropin() -> bool:
+    """Van-e már (pl. kézzel írt) drop-in, ami a PipeWire után indítja a szolgáltatást."""
+
+    for path in SERVICE_DROPIN.parent.glob("*.conf"):
+        try:
+            if "pipewire-pulse" in path.read_text(encoding="utf-8", errors="replace"):
+                return True
+        except OSError:
+            continue
+
+    return False
+
+
+def _wait_for_audio(seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+
+    while time.monotonic() < deadline:
+        if audio_status() == STATUS_OK:
+            return True
+
+        time.sleep(0.5)
+
+    return audio_status() == STATUS_OK
+
+
+def repair() -> str:
+    """
+    Hang nélkül futó FluidSynth javítása. A rendszer szolgáltatásánál felhasználói
+    beállítást és indítási sorrendet ír (a meglévő ~/.config/fluidsynth-et
+    .bak néven megőrzi), majd újraindítja; különben leállítja, és a launcher saját,
+    PulseAudio-kimenetes példányát indítja. Visszaadja az eredmény leírását;
+    hiba esetén RuntimeError.
+    """
+
+    if service_active():
+        CONFIG_HOME.mkdir(parents=True, exist_ok=True)
+
+        if USER_CONFIG.is_file() and USER_CONFIG.read_text(encoding="utf-8", errors="replace") != _USER_CONFIG_TEXT:
+            backup = USER_CONFIG.with_name(USER_CONFIG.name + ".bak")
+            shutil.copy2(USER_CONFIG, backup)
+            logger.info("A korábbi FluidSynth-beállítás mentve: %s", backup)
+
+        USER_CONFIG.write_text(_USER_CONFIG_TEXT, encoding="utf-8")
+        if not _has_ordering_dropin():
+            SERVICE_DROPIN.parent.mkdir(parents=True, exist_ok=True)
+            SERVICE_DROPIN.write_text(_DROPIN_TEXT, encoding="utf-8")
+
+        _systemctl("daemon-reload")
+        result = _systemctl("restart", SERVICE)
+
+        if result is None or result.returncode != 0:
+            detail = (result.stderr.strip() if result is not None else "") or "systemctl nem érhető el"
+            raise RuntimeError(f"A FluidSynth-szolgáltatás újraindítása nem sikerült: {detail}")
+
+        if not _wait_for_audio(12):
+            raise RuntimeError(
+                "A FluidSynth-szolgáltatás újraindult, de még mindig nincs hangkimenete. "
+                "Részletek: journalctl --user -u fluidsynth -b"
+            )
+
+        logger.info("A FluidSynth-szolgáltatás javítva (%s)", USER_CONFIG)
+        return (
+            f"A FluidSynth-szolgáltatás beállítása javítva ({USER_CONFIG}), "
+            "újraindítva, most már szól."
+        )
+
+    stop()
+
+    if not start() or not _wait_for_audio(8):
+        raise RuntimeError(f"A FluidSynth hangkimenettel nem indult el. Részletek: {LOG_FILE}")
+
+    return "A FluidSynth újraindult hangkimenettel, most már szól."
