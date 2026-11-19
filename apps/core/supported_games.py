@@ -181,6 +181,35 @@ DEFAULT_CATEGORIES: list[SupportedCategory] = [
         ],
     ),
     SupportedCategory(
+        title="Windows 10 – 64 bit, közösségi javítócsomaggal (Wine)",
+        description=(
+            "Régi DirectDraw-os játékok, amelyekhez közösségi csomag hozza a cnc-ddraw-t "
+            "és a CD-zenét fájlból. A skálázást a cnc-ddraw végzi, gamescope nem kell."
+        ),
+        games=[
+            SupportedGame(
+                name="Worms 2 (+ Worms2 Plus 1.7.1)",
+                year="1997",
+                runner="Wine",
+                profile="worms2",
+                settings=[
+                    ("Windows-verzió", "Windows 10"),
+                    ("Architektúra", "64 bit (alapértelmezett prefix)"),
+                    ("Teljes képernyő", "igen (cnc-ddraw)"),
+                    ("Gamescope (skálázás)", "nem"),
+                    ("DLL-felülírás", "ddraw, winmm, dsound, wsock32 = natív"),
+                    ("Kiegészítő", "Wine Mono a Plus segédprogramjaihoz"),
+                    ("Futtatható fájl", "frontend.exe"),
+                ],
+                notes=[
+                    "Telepítés: a CD Setup.now.exe-je Flash-menü, helyette az "
+                    "AUTORUN/GAME/SETUP.EXE kell; utána a Worms2 Plus ugyanabba a prefixbe.",
+                    "Részletek: docs/WORMS2_WINE_TAPASZTALATOK.md",
+                ],
+            ),
+        ],
+    ),
+    SupportedCategory(
         title="Windows 10 – 32 bit, játék-CD (Wine)",
         description="Lemezképről (ISO) futó, 32 bites játékok.",
         games=[

@@ -79,7 +79,8 @@ class _WineWorker(QThread):
         link_cdrom_drive(prefix, mount_dir)
         mark_drive_as_cdrom(self._game)
 
-        installer = find_installer(mount_dir)
+        preferred = (self._game.get("wine_settings") or {}).get("installer")
+        installer = find_installer(mount_dir, preferred)
         return str(installer) if installer else None
 
     def cancel(self) -> None:

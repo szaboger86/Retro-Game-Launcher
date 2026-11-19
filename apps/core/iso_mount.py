@@ -363,13 +363,35 @@ def link_cdrom_drive(prefix: Path, source: Path, letter: str = ISO_DRIVE_LETTER)
         device_link.symlink_to(device)
 
 
-def find_installer(root: Path) -> Path | None:
+def _resolve_on_disc(root: Path, relative_path: str) -> Path | None:
+    """A lemezen lévő (Windows-stílusú, kis-nagybetűtől független) útvonal feloldása."""
+
+    current = root
+
+    for part in (part for part in re.split(r"[\\/]+", relative_path.strip()) if part):
+        try:
+            current = next(child for child in current.iterdir() if child.name.lower() == part.lower())
+        except (StopIteration, OSError):
+            return None
+
+    return current if current.is_file() else None
+
+
+def find_installer(root: Path, preferred: str | None = None) -> Path | None:
     """
-    Megkeresi az ISO telepítőjét: először az autorun.inf "open=" sorát nézi,
-    utána a szokásos neveket (setup.exe, install.exe ...) a gyökérben.
+    Megkeresi az ISO telepítőjét: ha a profil megadja (`preferred`, a lemez gyökeréhez
+    viszonyítva), azt; különben az autorun.inf "open=" sorát, utána a szokásos neveket
+    (setup.exe, install.exe ...) a gyökérben.
     """
 
     root = Path(root)
+
+    # Pl. a Worms 2 autorun-ja egy Flash-menü, a valódi telepítő egy almappában van.
+    if preferred:
+        found = _resolve_on_disc(root, preferred)
+
+        if found is not None:
+            return found
 
     try:
         entries = {child.name.lower(): child for child in root.iterdir()}
@@ -387,20 +409,10 @@ def find_installer(root: Path) -> Path | None:
         match = re.search(r"^\s*open\s*=\s*\"?([^\"\r\n,]+?\.exe)", text, re.IGNORECASE | re.MULTILINE)
 
         if match:
-            relative = [part for part in re.split(r"[\\/]+", match.group(1).strip()) if part]
-            current = root
+            found = _resolve_on_disc(root, match.group(1))
 
-            for part in relative:
-                try:
-                    current = next(
-                        child for child in current.iterdir() if child.name.lower() == part.lower()
-                    )
-                except (StopIteration, OSError):
-                    current = None
-                    break
-
-            if current is not None and current.is_file():
-                return current
+            if found is not None:
+                return found
 
     for name in _INSTALLER_NAMES:
         if name in entries:
