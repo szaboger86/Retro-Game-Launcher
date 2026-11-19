@@ -48,6 +48,20 @@ stabil 60 fps, zene és hangeffektek mennek.
 
 A launcherben ezt a `worms2` profil állítja be (`apps/core/wine_profiles.py`).
 
+## ISO-ból telepítés a launcherrel
+
+Telepítéskor elég az ISO-t kiválasztani. A telepítőkereső (`find_installer`,
+`apps/core/iso_mount.py`) a Flash-menüt magától megkerüli:
+
+1. a profil `installer` kulcsa (Worms 2: `AUTORUN/GAME/SETUP.EXE`),
+2. a „Setup.Now” menü `Now.ini` fájljának `[Setup] EXE=` sora (profil nélkül is ide jut),
+3. az `autorun.inf` `open=` sora, ha az nem Flash/Shockwave-menü (`*.now.exe`, `SWFLASH.OCX`),
+4. menü esetén az almappák InstallShield-telepítője (`setup.exe` a `data1.cab` /
+   `_inst32i.ex_` mellett). A lemez gyökerében lévő `SETUP.EXE` ugyanis a menü saját
+   (Visual Basic-es) telepítője, nem a játéké.
+
+A Plus csomagot és a Wine Monót a launcher nem telepíti, ezeket kézzel kell pótolni (lásd fent).
+
 ## Megjegyzések
 
 - **Üres sáv a képernyő alján meccs közben: nem megjelenítési hiba.** A Plus wkReSolution-modulja
