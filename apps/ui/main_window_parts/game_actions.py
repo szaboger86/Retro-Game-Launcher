@@ -57,6 +57,7 @@ from apps.ui.add_game_wizard import AddGameWizard
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
 from apps.core import log_filter as _log_filter_module
+from apps.core.covers import effective_icon
 from apps.core.game_config import apply_config_values
 from apps.core.game_logs import KIND_LAUNCH, delete_game_logs, dxvk_log_level, move_game_logs, new_log_path
 from apps.core.logger import get_logger
@@ -385,7 +386,7 @@ def open_add_game_dialog(window):
         desktop_path = create_menu_desktop_launcher(
             name=game_data["name"],
             executable_path=game_data["executable_path"],
-            icon_path=game_data["icon_path"],
+            icon_path=effective_icon(game_data),
             launcher_type=game_data["type"],
             wine_settings=game_data.get("wine_settings"),
             demo=is_demo(game_data),
@@ -397,7 +398,7 @@ def open_add_game_dialog(window):
         desktop_icon_path = create_desktop_icon_launcher(
             name=game_data["name"],
             executable_path=game_data["executable_path"],
-            icon_path=game_data["icon_path"],
+            icon_path=effective_icon(game_data),
             launcher_type=game_data["type"],
             wine_settings=game_data.get("wine_settings"),
             demo=is_demo(game_data),
@@ -462,7 +463,7 @@ def _create_shortcut_safely(window, creator, game, title):
     arguments = dict(
         name=game["name"],
         executable_path=game["executable_path"],
-        icon_path=game.get("icon_path", ""),
+        icon_path=effective_icon(game),
         launcher_type=game.get("type", "native"),
         wine_settings=game.get("wine_settings"),
         demo=is_demo(game),

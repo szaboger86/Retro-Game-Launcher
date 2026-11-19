@@ -50,6 +50,10 @@ A profil "saves" kulcsa (a "settings" mellett, így nem másolódik a játékba)
 játékmentések és a játék beállításainak helyét adja meg a Tulajdonságok ablak
 Mentések fülének (apps/core/game_saves.py); az útvonalak a keep_paths jelölését
 követik.
+
+A profil "cover" kulcsa (szintén a "settings" mellett) a programmal szállított
+borítókép útvonala a program mappájához viszonyítva (pl. "cover/Crysis/kep.png");
+nélküle a cover/<a játék neve>/ mappa képe érvényes (apps/core/covers.py).
 """
 
 from __future__ import annotations
@@ -77,6 +81,7 @@ PROFILES: dict[str, dict] = {
     "dccd002": {
         "label": "DCCD002 (ISO, 32 bites)",
         "match": ["dccd002"],
+        "cover": "icons/DCCD002.png",
         "settings": {
             "windows_version": "win10",
             "resolution": "800x600",
@@ -186,6 +191,7 @@ PROFILES: dict[str, dict] = {
     "crysis": {
         "label": "Crysis (64 bit, Esync/Fsync nélkül)",
         "match": ["crysis"],
+        "cover": "cover/Crysis/Titch-Ix-Game-Crysis.256.png",
         "saves": {
             "saves": ["Documents/My Games/Crysis/SaveGames"],
             "config": ["Documents/My Games/Crysis/game.cfg", "Documents/My Games/Crysis/Profiles"],

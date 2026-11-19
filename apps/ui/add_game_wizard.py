@@ -343,7 +343,9 @@ class GameDataPage(QWizardPage):
             self.executable_edit.setText(file_path)
 
     def _browse_icon(self) -> None:
-        dialog = IconBrowserDialog(self.icon_edit.text().strip() or None, self)
+        dialog = IconBrowserDialog(
+            self.icon_edit.text().strip() or None, self, game_name=self.name_edit.text().strip()
+        )
 
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
