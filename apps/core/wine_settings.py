@@ -157,6 +157,13 @@ def wine_extra_env(game: dict) -> dict:
     for key, value in (settings.get("env") or {}).items():
         extra[str(key)] = str(value)
 
+    # cnc-ddraw: a játék mappájában lévő ddraw.dll kell a Wine beépítettje helyett.
+    if settings.get("cnc_ddraw"):
+        overrides = extra.get("WINEDLLOVERRIDES", "")
+
+        if "ddraw" not in overrides.lower():
+            extra["WINEDLLOVERRIDES"] = ";".join(part for part in (overrides, "ddraw=n,b") if part)
+
     return extra
 
 
@@ -365,6 +372,22 @@ def apply_wine_settings(
 
                 if output:
                     output(f"[{error}]")
+
+    # cnc-ddraw: már most a gyorsítótárba kerül, hogy az első indításhoz ne kelljen internet.
+    # Hiba esetén az indítás újra megpróbálja.
+    if settings.get("cnc_ddraw") and not cancelled():
+        from apps.core import cnc_ddraw
+
+        if not cnc_ddraw.is_cached():
+            say("A cnc-ddraw (DirectDraw-skálázó) letöltése...")
+
+            try:
+                cnc_ddraw.download(output)
+            except cnc_ddraw.CncDdrawError as error:
+                logger.warning("%s", error)
+
+                if output:
+                    output(f"[{error} Az első indításkor újra megpróbálom.]")
 
     verbs = [str(verb) for verb in settings.get("winetricks") or []]
 
@@ -663,6 +686,70 @@ def start_wine_installer(game: dict, installer_path: str) -> subprocess.Popen:
         env=wine_env_for_game(game),
         cwd=str(Path(installer_path).parent),
     )
+
+
+# A Wine saját háttérfolyamatai: ezek a telepítő kilépése után is futhatnak,
+# és a wineserver leállásakor maguktól kilépnek.
+_SYSTEM_PROCESSES = {
+    "services.exe", "winedevice.exe", "plugplay.exe", "explorer.exe", "svchost.exe",
+    "rpcss.exe", "conhost.exe", "winemenubuilder.exe", "start.exe", "tabtip.exe",
+    "wineboot.exe", "mscorsvw.exe",
+}
+
+
+def _process_prefix(pid_dir: Path) -> str | None:
+    try:
+        environ = (pid_dir / "environ").read_bytes()
+    except OSError:
+        return None
+
+    for entry in environ.split(b"\0"):
+        if entry.startswith(b"WINEPREFIX="):
+            return entry[len(b"WINEPREFIX="):].decode(errors="replace")
+
+    return None
+
+
+def _process_name(pid_dir: Path) -> str:
+    try:
+        first = (pid_dir / "cmdline").read_bytes().split(b"\0", 1)[0].decode(errors="replace")
+    except OSError:
+        return ""
+
+    # A Wine a Windows-útvonalat írja a parancssorba (C:\\windows\\system32\\...).
+    return first.replace("\\", "/").rsplit("/", 1)[-1].strip()
+
+
+def prefix_user_processes(game: dict) -> list[str]:
+    """
+    A játék prefixében futó, nem rendszer Wine-folyamatok neve (pl. a telepítő
+    ideiglenes másolata, amit az indító setup.exe kilépés előtt elindított).
+    """
+
+    prefix = os.path.realpath(wine_prefix_path(game))
+    names: list[str] = []
+
+    for pid_dir in Path("/proc").iterdir():
+        if not pid_dir.name.isdigit() or int(pid_dir.name) == os.getpid():
+            continue
+
+        found = _process_prefix(pid_dir)
+
+        if found is None or os.path.realpath(found) != prefix:
+            continue
+
+        name = _process_name(pid_dir)
+
+        lowered = name.lower()
+
+        # A Wine Unix-oldali segédprogramjai (wineserver64, wine64-preloader...).
+        if lowered.startswith("wine") and not lowered.endswith(".exe"):
+            continue
+
+        if name and lowered not in _SYSTEM_PROCESSES:
+            names.append(name)
+
+    return sorted(set(names), key=str.lower)
 
 
 def wait_for_prefix_processes(game: dict, timeout: int = 30) -> None:

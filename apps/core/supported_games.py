@@ -154,7 +154,8 @@ DEFAULT_CATEGORIES: list[SupportedCategory] = [
         title="Windows 95 – 32 bit (Wine)",
         description=(
             "1995–1998 körüli, DirectDraw-os játékok. Kis, rögzített felbontásban "
-            "rajzolnak, ezért Waylandon gamescope kell a teljes képernyőhöz."
+            "rajzolnak, ezért Waylandon skálázó (cnc-ddraw vagy gamescope) kell a "
+            "teljes képernyőhöz."
         ),
         games=[
             SupportedGame(
@@ -167,15 +168,16 @@ DEFAULT_CATEGORIES: list[SupportedCategory] = [
                     ("Architektúra", "32 bit"),
                     ("Felbontás", "640x400 (a játék saját felbontása)"),
                     ("Teljes képernyő", "igen"),
-                    ("Gamescope (skálázás)", "igen"),
+                    ("Skálázás", "cnc-ddraw (telepítéskor letölti)"),
                     ("Esync/Fsync", "kikapcsolva"),
+                    ("Telepítő", "SETUP95/SETUP.EXE (az autorun-menü kimarad)"),
                     ("Futtatható fájl", "RA95.EXE"),
                 ],
                 notes=[
-                    "A játék 640x400-ban rajzol (nem 640x480-ban); ha a gamescope más "
-                    "felbontást kap, a kép a bal felső sarokba kerül.",
-                    "Ha a gamescope ablaka nem tölti ki a képernyőt, a Super+F "
-                    "teljes képernyőre vált (a KDE megjegyzi).",
+                    "A cnc-ddraw a játék 640x400-as képét a teljes képernyőre nagyítja "
+                    "(képarány megtartva), a beállított felbontástól függetlenül.",
+                    "A cnc-ddraw fájljai (ddraw.dll, ddraw.ini) az első indításkor a játék "
+                    "mappájába kerülnek; a ddraw.ini-ben finomhangolható.",
                 ],
             ),
         ],

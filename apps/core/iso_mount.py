@@ -363,6 +363,10 @@ def link_cdrom_drive(prefix: Path, source: Path, letter: str = ISO_DRIVE_LETTER)
         device_link.symlink_to(device)
 
 
+def resolve_on_disc(root: Path, relative_path: str) -> Path | None:
+    return _resolve_on_disc(root, relative_path)
+
+
 def _resolve_on_disc(root: Path, relative_path: str) -> Path | None:
     """A lemezen lévő (Windows-stílusú, kis-nagybetűtől független) útvonal feloldása."""
 

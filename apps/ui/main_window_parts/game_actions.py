@@ -56,6 +56,7 @@ from apps.core.game_store import (
 from apps.ui.add_game_wizard import AddGameWizard
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
+from apps.core import cnc_ddraw, kwin_rules
 from apps.core import log_filter as _log_filter_module
 from apps.core.covers import effective_icon
 from apps.core.game_config import apply_config_values
@@ -71,6 +72,7 @@ from apps.core.iso_mount import (
     link_cdrom_drive,
     mount_iso,
     mount_point_for,
+    resolve_on_disc,
     unmount_iso,
 )
 from apps.core.wine_settings import (
@@ -977,13 +979,19 @@ def launch_game_from_row(window, row):
     window._launch_game(window.games[row])
 
 
-def _mount_game_iso_if_needed(game):
-    """Ha a játékhoz ISO tartozik, felcsatolja és R: meghajtóként a prefixbe köti (lemezellenőrzés)."""
+def _mount_game_iso_if_needed(game) -> Path | None:
+    """
+    Ha a játékhoz ISO tartozik, felcsatolja és R: meghajtóként a prefixbe köti
+    (lemezellenőrzés). Visszaadja a mappát, ahol a lemez tartalma látszik (udisks-nál
+    /media/<felhasználó>/<címke>, nem a launcher mounts/ mappája), vagy None-t.
+    """
 
     iso_path = game.get("iso_path")
 
     if not iso_path or not disc_exists(iso_path):
-        return
+        return None
+
+    mount_dir = None
 
     try:
         mount_dir = mount_iso(iso_path, mount_point_for(game_slug(game)))
@@ -995,6 +1003,8 @@ def _mount_game_iso_if_needed(game):
             mark_drive_as_cdrom(game)
     except Exception as error:
         logger.warning("Az ISO felcsatolása indításkor nem sikerült: %s", error)
+
+    return mount_dir
 
 
 def _ensure_wine_prefix(window, game) -> bool:
@@ -1162,6 +1172,53 @@ def _popen_with_game_log(game, command, cwd=None, env=None):
             log_filter.stdin.close()
 
 
+def _ensure_kwin_fullscreen_rule(window, game, executable_path: str) -> None:
+    """
+    KDE Waylanden a Wine/gamescope ablaka nem indul teljes képernyőn (lásd
+    apps/core/kwin_rules.py). Ha a profil kéri, egyszer rákérdez, és ablakszabályt hoz létre.
+    """
+
+    settings = game.get("wine_settings") or {}
+
+    if (
+        not settings.get("kwin_fullscreen")
+        or not settings.get("fullscreen")
+        or settings.get("kwin_rule_declined")
+        or not kwin_rules.available()
+    ):
+        return
+
+    wm_class = kwin_rules.window_class(settings, executable_path)
+
+    if kwin_rules.has_rule(wm_class):
+        return
+
+    answer = QMessageBox.question(
+        window,
+        "Teljes képernyő KDE alatt",
+        f"KDE alatt a(z) {game.get('name', '')} ablaka magától nem kerül teljes képernyőre "
+        "(csak Alt+Enter vagy Super+F után).\n\n"
+        "Létrehozzak egy KDE-ablakszabályt, ami ezt minden indításnál elvégzi? "
+        f"(Ablakosztály: {wm_class}; a Rendszerbeállítások > Ablakkezelés > "
+        "Ablakszabályok alatt bármikor törölhető.)",
+    )
+
+    if answer != QMessageBox.StandardButton.Yes:
+        settings["kwin_rule_declined"] = True
+        game["wine_settings"] = settings
+
+        if getattr(window, "games", None) is not None:
+            save_games(window.games)
+
+        return
+
+    try:
+        kwin_rules.add_fullscreen_rule(wm_class, str(game.get("name", "")))
+    except (kwin_rules.KWinRuleError, OSError, subprocess.SubprocessError) as error:
+        logger.warning("A KWin-szabály létrehozása nem sikerült: %s", error)
+        QMessageBox.warning(window, "Teljes képernyő KDE alatt", str(error))
+
+
 def launch_game(window, game, use_desktop_entry=True):
     """
     Elindítja a megadott játékot.
@@ -1205,8 +1262,16 @@ def launch_game(window, game, use_desktop_entry=True):
         return
 
     if game_type == "wine" and game.get("disc_executable"):
-        # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni.
-        _mount_game_iso_if_needed(game)
+        # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni. A mentett
+        # útvonal a launcher mounts/ mappájára mutat, de az udisks a /media alá csatol:
+        # az indítófájlt a ténylegesen felcsatolt lemezen keressük.
+        mount_dir = _mount_game_iso_if_needed(game)
+
+        if mount_dir is not None:
+            on_disc = resolve_on_disc(Path(mount_dir), str(game["disc_executable"]))
+
+            if on_disc is not None:
+                executable_path = str(on_disc)
 
     # A Wine-os és DOSBox-os játékot a launcher mindig maga indítja (nem a menübejegyzésen
     # át), hogy a kimenete a játék naplójába kerüljön, és a profil beállításai érvényesek legyenek.
@@ -1239,6 +1304,19 @@ def launch_game(window, game, use_desktop_entry=True):
 
             _mount_game_iso_if_needed(game)
             apply_config_values(game)
+
+            try:
+                cnc_ddraw.ensure_for_game(game, executable_path)
+            except (cnc_ddraw.CncDdrawError, OSError) as error:
+                logger.warning("A cnc-ddraw előkészítése nem sikerült: %s", error)
+                QMessageBox.warning(
+                    window,
+                    "cnc-ddraw",
+                    "A játék teljes képernyős skálázójának (cnc-ddraw) előkészítése nem "
+                    f"sikerült, a játék nélküle indul:\n\n{error}",
+                )
+
+            _ensure_kwin_fullscreen_rule(window, game, executable_path)
             command = build_wine_command(game, executable_path)
 
             # A játék kimenete (Wine-hibák, DXVK, gamescope) a játék saját, időbélyeges

@@ -40,8 +40,8 @@ from apps.core.wine_settings import (
     game_slug,
     apply_wine_settings,
     mark_drive_as_cdrom,
+    prefix_user_processes,
     start_wine_installer,
-    wait_for_prefix_processes,
     wine_env_for_game,
     wine_prefix_path,
 )
@@ -67,6 +67,8 @@ class _WineWorker(QThread):
         self._game = game
         self._installer_path = installer_path
         self._cancelled = False
+        # A felhasználó jelezte ("Kész a telepítés"), hogy nem kell tovább várni.
+        self._user_done = False
         self._process: subprocess.Popen | None = None
 
         self.files_before: set[Path] = set()
@@ -82,6 +84,11 @@ class _WineWorker(QThread):
         preferred = (self._game.get("wine_settings") or {}).get("installer")
         installer = find_installer(mount_dir, preferred)
         return str(installer) if installer else None
+
+    def finish_waiting(self) -> None:
+        """A felhasználó szerint a telepítés kész: a még futó ablakok nyitva maradnak."""
+
+        self._user_done = True
 
     def cancel(self) -> None:
         self._cancelled = True
@@ -160,10 +167,85 @@ class _WineWorker(QThread):
                 self.cancelled_result = True
                 return
 
+            if self._user_done:
+                return
+
             time.sleep(0.3)
 
-        self.status.emit("A telepítő háttérfolyamatainak befejezése...")
-        wait_for_prefix_processes(self._game, timeout=20)
+        self._wait_for_remaining_installers()
+
+    # Ennyi ideig várunk, ha már csak a Wine saját háttérfolyamatai futnak, de a
+    # wineserver mégsem áll le (a régi, rövid időkorlátos viselkedés).
+    IDLE_GRACE_SECONDS = 15
+
+    def _wait_for_remaining_installers(self) -> None:
+        """
+        A telepítő kilépése után megvárja, hogy a prefixben ne fusson más program.
+
+        Sok régi telepítő (autorun-menü, InstallShield-indító) csak elindítja a
+        valódi telepítőt, és kilép: ilyenkor a telepítés még el sem kezdődött.
+        Időkorlát nincs, a felhasználó a "Kész a telepítés" gombbal léphet tovább.
+        """
+
+        self.status.emit("A telepítő kilépett. Várakozás a további telepítőablakokra...")
+
+        try:
+            waiter = subprocess.Popen(
+                ["wineserver", "-w"],
+                env=wine_env_for_game(self._game),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as error:
+            logger.warning("A wineserver várakozás nem indult el: %s", error)
+            return
+
+        shown: list[str] | None = None
+        idle_since: float | None = None
+        next_check = 0.0
+
+        try:
+            while waiter.poll() is None:
+                if self._cancelled:
+                    self.cancelled_result = True
+                    return
+
+                if self._user_done:
+                    self.log.emit("# A felhasználó jelezte, hogy a telepítés kész.")
+                    return
+
+                now = time.monotonic()
+
+                if now >= next_check:
+                    next_check = now + 2
+                    running = prefix_user_processes(self._game)
+
+                    if running != shown:
+                        shown = running
+
+                        if running:
+                            self.log.emit("# Még fut a prefixben: " + ", ".join(running))
+                            self.status.emit(
+                                "A telepítés még tart, fut: " + ", ".join(running) + ". "
+                                "Fejezd be a telepítést (a végén megnyíló ablakokat zárd be), "
+                                "vagy kattints a „Kész a telepítés” gombra."
+                            )
+                        else:
+                            self.status.emit("A telepítő háttérfolyamatainak befejezése...")
+
+                    if running:
+                        idle_since = None
+                    elif idle_since is None:
+                        idle_since = now
+                    elif now - idle_since >= self.IDLE_GRACE_SECONDS:
+                        logger.debug("Csak a Wine háttérfolyamatai futnak, nem várunk tovább.")
+                        return
+
+                time.sleep(0.3)
+        finally:
+            if waiter.poll() is None:
+                waiter.kill()
+                waiter.wait()
 
 
 class WineInstallDialog(QDialog):
@@ -213,6 +295,16 @@ class WineInstallDialog(QDialog):
         self._cancel_button = QPushButton("Megszakítás")
         self._cancel_button.clicked.connect(self._cancel)
 
+        # Ha a telepítő nem lép ki magától (vagy a végén megnyitott ablak nyitva marad).
+        self._done_button = QPushButton("Kész a telepítés")
+        self._done_button.setToolTip(
+            "Akkor kattints rá, ha a telepítő már befejezte a munkáját, de ez az ablak "
+            "még vár. A még nyitva lévő Wine-ablakok nem záródnak be."
+        )
+        self._done_button.setVisible(bool(installer_path))
+        self._done_button.setEnabled(False)
+        self._done_button.clicked.connect(self._finish_waiting)
+
         self._game = game
         self._discs = game_discs(game) if installer_path else []
         self._disc_box = self._build_disc_box() if len(self._discs) > 1 else None
@@ -220,6 +312,7 @@ class WineInstallDialog(QDialog):
         buttons = QHBoxLayout()
         buttons.addWidget(self._details_button)
         buttons.addStretch(1)
+        buttons.addWidget(self._done_button)
         buttons.addWidget(self._cancel_button)
 
         layout = QVBoxLayout(self)
@@ -255,6 +348,7 @@ class WineInstallDialog(QDialog):
         self._worker.setup_fatal.connect(self._on_fatal)
         self._worker.finished.connect(self._on_finished)
         self._worker.installer_started.connect(self._enable_disc_swap)
+        self._worker.installer_started.connect(lambda: self._done_button.setEnabled(True))
 
     # --- lemezcsere (több lemezes telepítő) -------------------------------
 
@@ -392,7 +486,24 @@ class WineInstallDialog(QDialog):
 
         self.accept()
 
+    def _finish_waiting(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Kész a telepítés?",
+            "Csak akkor lépj tovább, ha a telepítő már befejezte a munkáját "
+            "(vagy a végén elakadt).\n\nA még nyitva lévő Wine-ablakok nem záródnak be. "
+            "Továbblépsz?",
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        self._done_button.setEnabled(False)
+        self._label.setText("Továbblépés...")
+        self._worker.finish_waiting()
+
     def _cancel(self) -> None:
+        self._done_button.setEnabled(False)
         self._cancel_button.setEnabled(False)
         self._label.setText("Megszakítás...")
         self._worker.cancel()
