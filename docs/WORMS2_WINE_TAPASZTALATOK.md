@@ -60,7 +60,18 @@ Telepítéskor elég az ISO-t kiválasztani. A telepítőkereső (`find_installe
    `_inst32i.ex_` mellett). A lemez gyökerében lévő `SETUP.EXE` ugyanis a menü saját
    (Visual Basic-es) telepítője, nem a játéké.
 
-A Plus csomagot és a Wine Monót a launcher nem telepíti, ezeket kézzel kell pótolni (lásd fent).
+A teljes telepítés ezután magától megy végig:
+
+- **Wine Mono:** a profil `wine_mono: True` kulcsa miatt a prefix létrehozásakor települ.
+  A verziót a használt Wine `appwiz.cpl` fájljából olvassa ki (rendszer-Wine 10.0 → 9.4.0,
+  10.8-staging → 10.0.0), és a `~/.cache/wine` mappába tölti le, amit a Wine is használ
+  (`apps/core/wine_mono.py`).
+- **Worms2 Plus:** a profil `addons` kulcsa alapján az alapjáték után a launcher az ISO
+  mappájában keresi a `Worms2_Plus*.exe` fájlt, és rákérdez, hogy telepítse-e. Ha nincs
+  ott, tallózni lehet (`apps/core/game_addons.py`). A Plus telepítője magától megtalálja a
+  `C:\Team17\Worms2` mappát.
+
+Érdemes tehát a Plus telepítőjét az ISO mellé tenni (pl. `~/Games/Worms2/`).
 
 ## Megjegyzések
 

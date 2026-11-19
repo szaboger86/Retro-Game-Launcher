@@ -198,12 +198,15 @@ DEFAULT_CATEGORIES: list[SupportedCategory] = [
                     ("Teljes képernyő", "igen (cnc-ddraw)"),
                     ("Gamescope (skálázás)", "nem"),
                     ("DLL-felülírás", "ddraw, winmm, dsound, wsock32 = natív"),
-                    ("Kiegészítő", "Wine Mono a Plus segédprogramjaihoz"),
+                    ("Wine Mono", "igen (magától települ)"),
+                    ("Kiegészítő", "Worms2 Plus (felajánlja, ha az ISO mellett van)"),
                     ("Futtatható fájl", "frontend.exe"),
                 ],
                 notes=[
-                    "Telepítés: a CD Setup.now.exe-je Flash-menü, helyette az "
-                    "AUTORUN/GAME/SETUP.EXE kell; utána a Worms2 Plus ugyanabba a prefixbe.",
+                    "Telepítéskor elég az ISO-t kiválasztani: a launcher a Flash-menüt "
+                    "megkerüli, utána felajánlja a Worms2 Plus telepítését.",
+                    "Meccs közben az üres sáv alul a kifelé zoomolt nézet (egérgörgő), "
+                    "nem megjelenítési hiba.",
                     "Részletek: docs/WORMS2_WINE_TAPASZTALATOK.md",
                 ],
             ),

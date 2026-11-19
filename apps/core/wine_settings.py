@@ -347,6 +347,25 @@ def apply_wine_settings(
 
     wait_for_prefix_processes(game, timeout=60)
 
+    # A .NET-es programokhoz (pl. a Worms 2 Plus segédprogramjai) kell; a winetricks előtt,
+    # hogy annak .NET-függő komponensei is lássák. Hiba esetén a többi lépés folytatódik.
+    mono_error: str | None = None
+
+    if settings.get("wine_mono") and not cancelled():
+        from apps.core import wine_mono
+
+        if not wine_mono.is_installed(prefix):
+            say("Wine Mono (.NET) telepítése...\nAz első alkalommal le is tölti (kb. 80 MB).")
+
+            try:
+                wine_mono.install(prefix, env, wine_runner_bin(settings), output)
+            except wine_mono.WineMonoError as error:
+                logger.warning("%s", error)
+                mono_error = str(error)
+
+                if output:
+                    output(f"[{error}]")
+
     verbs = [str(verb) for verb in settings.get("winetricks") or []]
 
     if verbs and not cancelled():
@@ -380,7 +399,14 @@ def apply_wine_settings(
                 + ("A többi települt, a prefix használható. " if len(failed) < len(verbs) else "")
                 + "Kézzel pótolható: "
                 "winetricks -q <komponens> (a játék WINEPREFIX-ével)."
+                + (f"\n\n{mono_error}" if mono_error else "")
             )
+
+    if mono_error:
+        raise RuntimeError(
+            f"{mono_error}\n\nA prefix használható, de a .NET-es programok nem indulnak. "
+            "Kézzel pótolható: wine msiexec /i wine-mono-<verzió>-x86.msi (a játék WINEPREFIX-ével)."
+        )
 
 
 def _check_wine_available(env: dict, arch: str | None = None) -> None:
