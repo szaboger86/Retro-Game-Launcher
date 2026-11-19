@@ -854,7 +854,7 @@ class GamePropertiesDialog(QDialog):
             self.executable_edit.setText(chosen)
 
     def _choose_icon(self) -> None:
-        dialog = IconBrowserDialog(self._icon_path, self)
+        dialog = IconBrowserDialog(self._icon_path, self, game_name=self.name_edit.text().strip())
 
         if dialog.exec() != QDialog.Accepted:
             return

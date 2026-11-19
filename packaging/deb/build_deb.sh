@@ -85,6 +85,14 @@ mkdir -p "${BUILD_DIR}/usr/share/metainfo"
 cp -r apps "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/"
 cp main.py "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/"
 cp requirements.txt "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/"
+
+# Az ismert játékok borító- és ikonképei (apps/core/covers.py): így egy üres
+# játéklistával telepített programban is megvannak, nem kell külön tallózni.
+for folder in cover icons assets; do
+  if [ -d "$folder" ]; then
+    cp -r "$folder" "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/"
+  fi
+done
 find "${BUILD_DIR}/usr/share/${PACKAGE_NAME}" -name "__pycache__" -type d -prune -exec rm -rf {} +
 
 # A csatorna beírása a csomagba kerülő másolatba.
