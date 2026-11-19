@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFormLayout,
+    QGroupBox,
     QLabel,
     QHBoxLayout,
     QLineEdit,
@@ -510,11 +511,38 @@ class FinishPage(QWizardPage):
         self.create_desktop_icon_checkbox = QCheckBox("Asztali ikon létrehozása")
         self.create_desktop_icon_checkbox.setChecked(False)
 
+        # A profil "install_note" szövege (pl. Worms 2: mit ne csinálj a telepítés közben).
+        self.install_note_box = QGroupBox("Fontos a telepítés előtt")
+        self.install_note_label = QLabel()
+        self.install_note_label.setWordWrap(True)
+        self.install_note_label.setTextFormat(Qt.TextFormat.RichText)
+        note_layout = QVBoxLayout(self.install_note_box)
+        note_layout.addWidget(self.install_note_label)
+        self.install_note_box.hide()
+
         layout = QVBoxLayout()
         layout.addWidget(label)
+        layout.addWidget(self.install_note_box)
         layout.addWidget(self.create_menu_icon_checkbox)
         layout.addWidget(self.create_desktop_icon_checkbox)
+        layout.addStretch(1)
         self.setLayout(layout)
+
+    def initializePage(self) -> None:
+        wizard = self.wizard()
+        note = ""
+
+        if wizard is not None and wizard.kind() == "installer" and wizard.game_data_page.runner() == "wine":
+            note = str(wizard.wine_page.wine_settings().get("install_note") or "").strip()
+
+        self.install_note_label.setText(note)
+        self.install_note_box.setVisible(bool(note))
+
+        # A sortöréses (RichText) címke magasságát a layout magától alulbecsüli,
+        # ezért a varázsló szélességéhez mért magasságot rögzítjük.
+        if note:
+            width = max(self.width(), 480) - 60
+            self.install_note_label.setMinimumHeight(self.install_note_label.heightForWidth(width))
 
 
 class AddGameWizard(QWizard):

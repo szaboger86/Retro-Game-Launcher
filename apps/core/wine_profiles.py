@@ -38,6 +38,8 @@ Támogatott kulcsok (mind elhagyható):
   addons           az alapjáték után telepítendő kiegészítők (javítócsomag, mod):
                    [{"label": "név", "pattern": "fájlnévminta*.exe", "description": "..."}];
                    a launcher a telepítő (ISO) mappájában keresi, és felajánlja a telepítését
+  install_note     rövid tájékoztató (egyszerű HTML) a játék-felvétel varázsló Befejezés
+                   oldalán, telepítős Wine-játéknál: mire figyeljen a felhasználó telepítés közben
   disable_sync     True: WINEESYNC=0 és WINEFSYNC=0
   prime_offload    True: az NVIDIA dGPU használata hibrid grafikán (PRIME)
   gamescope        True: a játék képét gamescope-pal skálázza teljes képernyőre
@@ -164,6 +166,18 @@ PROFILES: dict[str, dict] = {
                     ),
                 },
             ],
+            "install_note": (
+                "A telepítés több lépésből áll:"
+                "<ol>"
+                "<li>Az alapjáték telepítője: a célmappa maradjon <b>C:\\Team17\\Worms2</b>.</li>"
+                "<li>A telepítés végén megnyílik a CD indítóablaka. <b>Ebből még ne indítsd "
+                "a játékot</b>, csak zárd be: a szükséges javítások még nincsenek fent.</li>"
+                "<li>Válaszd ki a játék indítófájlját (<b>frontend.exe</b>).</li>"
+                "<li>A launcher felajánlja a <b>Worms2 Plus</b> telepítését: fogadd el. "
+                "A telepítője a játék mappáját magától megtalálja.</li>"
+                "</ol>"
+                "Ezután a játék már a launcherből indítható."
+            ),
             # A lemez autorun-ja (Setup.now.exe) Flash/Shockwave-menü, Wine alatt használhatatlan;
             # a játék valódi telepítője (InstallShield) ez.
             "installer": "AUTORUN/GAME/SETUP.EXE",
