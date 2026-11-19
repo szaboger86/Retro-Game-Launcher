@@ -72,6 +72,7 @@ from apps.core.iso_mount import (
     link_cdrom_drive,
     mount_iso,
     mount_point_for,
+    resolve_on_disc,
     unmount_iso,
 )
 from apps.core.wine_settings import (
@@ -978,13 +979,19 @@ def launch_game_from_row(window, row):
     window._launch_game(window.games[row])
 
 
-def _mount_game_iso_if_needed(game):
-    """Ha a játékhoz ISO tartozik, felcsatolja és R: meghajtóként a prefixbe köti (lemezellenőrzés)."""
+def _mount_game_iso_if_needed(game) -> Path | None:
+    """
+    Ha a játékhoz ISO tartozik, felcsatolja és R: meghajtóként a prefixbe köti
+    (lemezellenőrzés). Visszaadja a mappát, ahol a lemez tartalma látszik (udisks-nál
+    /media/<felhasználó>/<címke>, nem a launcher mounts/ mappája), vagy None-t.
+    """
 
     iso_path = game.get("iso_path")
 
     if not iso_path or not disc_exists(iso_path):
-        return
+        return None
+
+    mount_dir = None
 
     try:
         mount_dir = mount_iso(iso_path, mount_point_for(game_slug(game)))
@@ -996,6 +1003,8 @@ def _mount_game_iso_if_needed(game):
             mark_drive_as_cdrom(game)
     except Exception as error:
         logger.warning("Az ISO felcsatolása indításkor nem sikerült: %s", error)
+
+    return mount_dir
 
 
 def _ensure_wine_prefix(window, game) -> bool:
@@ -1253,8 +1262,16 @@ def launch_game(window, game, use_desktop_entry=True):
         return
 
     if game_type == "wine" and game.get("disc_executable"):
-        # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni.
-        _mount_game_iso_if_needed(game)
+        # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni. A mentett
+        # útvonal a launcher mounts/ mappájára mutat, de az udisks a /media alá csatol:
+        # az indítófájlt a ténylegesen felcsatolt lemezen keressük.
+        mount_dir = _mount_game_iso_if_needed(game)
+
+        if mount_dir is not None:
+            on_disc = resolve_on_disc(Path(mount_dir), str(game["disc_executable"]))
+
+            if on_disc is not None:
+                executable_path = str(on_disc)
 
     # A Wine-os és DOSBox-os játékot a launcher mindig maga indítja (nem a menübejegyzésen
     # át), hogy a kimenete a játék naplójába kerüljön, és a profil beállításai érvényesek legyenek.

@@ -19,6 +19,7 @@ kulcsaival), annál:
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import urllib.request
 import zipfile
@@ -184,6 +185,11 @@ def ensure_for_game(game: dict, executable_path: str) -> None:
     game_dir = Path(executable_path).parent
 
     if (game_dir / "ddraw.dll").is_file() and (game_dir / "ddraw.ini").is_file():
+        return
+
+    # Lemezről (felcsatolt ISO-ról) induló játéknál a mappa csak olvasható.
+    if not os.access(game_dir, os.W_OK):
+        logger.warning("A cnc-ddraw kimarad, a játék mappája nem írható: %s", game_dir)
         return
 
     install_into(game_dir, settings)
