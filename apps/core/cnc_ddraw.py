@@ -35,11 +35,13 @@ URL = f"https://github.com/FunkyFr3sh/cnc-ddraw/releases/download/v{VERSION}/cnc
 SHA256 = "0b13ab89a64c9918189b1dadd449ef6ed3cb3b7b19cabd96d8adbd95505bb908"
 CACHE_DIR = Path.home() / ".cache" / "retro-game-launcher" / "cnc-ddraw" / VERSION
 
-# Keret nélküli teljes képernyő (fullscreen + windowed), képarány megtartva.
-# A savesettings=0 miatt a cnc-ddraw nem írja felül a launcher beállításait.
+# Teljes képernyő az asztal felbontásában (width/height=0, nincs felbontásváltás),
+# képarány megtartva. A keret nélküli ablakos mód (windowed=true) KDE Waylanden
+# visszaugrott kis ablakra (2026-11-19). A savesettings=0 miatt a cnc-ddraw nem
+# írja felül a launcher beállításait.
 DEFAULT_INI = {
     "fullscreen": "true",
-    "windowed": "true",
+    "windowed": "false",
     "maintas": "true",
     "boxing": "false",
     "adjmouse": "true",

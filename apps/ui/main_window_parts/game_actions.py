@@ -56,7 +56,7 @@ from apps.core.game_store import (
 from apps.ui.add_game_wizard import AddGameWizard
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
-from apps.core import cnc_ddraw
+from apps.core import cnc_ddraw, kwin_rules
 from apps.core import log_filter as _log_filter_module
 from apps.core.covers import effective_icon
 from apps.core.game_config import apply_config_values
@@ -1163,6 +1163,53 @@ def _popen_with_game_log(game, command, cwd=None, env=None):
             log_filter.stdin.close()
 
 
+def _ensure_kwin_fullscreen_rule(window, game, executable_path: str) -> None:
+    """
+    KDE Waylanden a Wine/gamescope ablaka nem indul teljes képernyőn (lásd
+    apps/core/kwin_rules.py). Ha a profil kéri, egyszer rákérdez, és ablakszabályt hoz létre.
+    """
+
+    settings = game.get("wine_settings") or {}
+
+    if (
+        not settings.get("kwin_fullscreen")
+        or not settings.get("fullscreen")
+        or settings.get("kwin_rule_declined")
+        or not kwin_rules.available()
+    ):
+        return
+
+    wm_class = kwin_rules.window_class(settings, executable_path)
+
+    if kwin_rules.has_rule(wm_class):
+        return
+
+    answer = QMessageBox.question(
+        window,
+        "Teljes képernyő KDE alatt",
+        f"KDE alatt a(z) {game.get('name', '')} ablaka magától nem kerül teljes képernyőre "
+        "(csak Alt+Enter vagy Super+F után).\n\n"
+        "Létrehozzak egy KDE-ablakszabályt, ami ezt minden indításnál elvégzi? "
+        f"(Ablakosztály: {wm_class}; a Rendszerbeállítások > Ablakkezelés > "
+        "Ablakszabályok alatt bármikor törölhető.)",
+    )
+
+    if answer != QMessageBox.StandardButton.Yes:
+        settings["kwin_rule_declined"] = True
+        game["wine_settings"] = settings
+
+        if getattr(window, "games", None) is not None:
+            save_games(window.games)
+
+        return
+
+    try:
+        kwin_rules.add_fullscreen_rule(wm_class, str(game.get("name", "")))
+    except (kwin_rules.KWinRuleError, OSError, subprocess.SubprocessError) as error:
+        logger.warning("A KWin-szabály létrehozása nem sikerült: %s", error)
+        QMessageBox.warning(window, "Teljes képernyő KDE alatt", str(error))
+
+
 def launch_game(window, game, use_desktop_entry=True):
     """
     Elindítja a megadott játékot.
@@ -1252,6 +1299,7 @@ def launch_game(window, game, use_desktop_entry=True):
                     f"sikerült, a játék nélküle indul:\n\n{error}",
                 )
 
+            _ensure_kwin_fullscreen_rule(window, game, executable_path)
             command = build_wine_command(game, executable_path)
 
             # A játék kimenete (Wine-hibák, DXVK, gamescope) a játék saját, időbélyeges

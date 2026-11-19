@@ -49,6 +49,9 @@ Támogatott kulcsok (mind elhagyható):
                    DirectDraw-cserét a játék mappájába teszi, ami a régi 2D-s játékok
                    képét bármilyen felbontásnál a teljes képernyőre skálázza
                    (apps/core/cnc_ddraw.py; ddraw=n,b override automatikusan)
+  kwin_fullscreen  True: KDE alatt indításkor felajánl egy KWin-ablakszabályt, ami a
+                   játék (gamescope-nál a gamescope) ablakát teljes képernyőre kényszeríti
+                   (apps/core/kwin_rules.py)
 
 A profil "saves" kulcsa (a "settings" mellett, így nem másolódik a játékba) a
 játékmentések és a játék beállításainak helyét adja meg a Tulajdonságok ablak
@@ -91,6 +94,8 @@ PROFILES: dict[str, dict] = {
             "resolution": "800x600",
             "fullscreen": True,
             "gamescope": True,
+            # KDE Waylanden a gamescope -f nem érvényesül (csak Super+F után).
+            "kwin_fullscreen": True,
             "arch": "win32",
             # A nfo szerint kompatibilitási mód nélkül van hang és MIDI is,
             # Win95 módban nincs MIDI - ezért marad a Win10.
@@ -137,6 +142,8 @@ PROFILES: dict[str, dict] = {
             "fullscreen": True,
             "gamescope": False,
             "cnc_ddraw": True,
+            # KDE Waylanden az ablak magától nem lesz teljes képernyős (csak Alt+Enter után).
+            "kwin_fullscreen": True,
             "arch": "win32",
             "disable_sync": True,
             # Az ISO AUTORUN.EXE-je csak egy menü; a Win95-ös telepítő közvetlenül indítható.
