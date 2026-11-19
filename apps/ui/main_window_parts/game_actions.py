@@ -56,6 +56,7 @@ from apps.core.game_store import (
 from apps.ui.add_game_wizard import AddGameWizard
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
+from apps.core import cnc_ddraw
 from apps.core import log_filter as _log_filter_module
 from apps.core.covers import effective_icon
 from apps.core.game_config import apply_config_values
@@ -1239,6 +1240,18 @@ def launch_game(window, game, use_desktop_entry=True):
 
             _mount_game_iso_if_needed(game)
             apply_config_values(game)
+
+            try:
+                cnc_ddraw.ensure_for_game(game, executable_path)
+            except (cnc_ddraw.CncDdrawError, OSError) as error:
+                logger.warning("A cnc-ddraw előkészítése nem sikerült: %s", error)
+                QMessageBox.warning(
+                    window,
+                    "cnc-ddraw",
+                    "A játék teljes képernyős skálázójának (cnc-ddraw) előkészítése nem "
+                    f"sikerült, a játék nélküle indul:\n\n{error}",
+                )
+
             command = build_wine_command(game, executable_path)
 
             # A játék kimenete (Wine-hibák, DXVK, gamescope) a játék saját, időbélyeges

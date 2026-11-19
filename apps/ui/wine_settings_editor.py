@@ -37,7 +37,7 @@ ARCHITECTURES = [
     ("win64", "64 bites (win64)"),
 ]
 
-RESOLUTIONS = ["auto", "640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080"]
+RESOLUTIONS = ["auto", "640x400", "640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080"]
 
 
 def _lines(text: str) -> list[str]:
@@ -71,6 +71,11 @@ class WineSettingsEditor(QWidget):
 
         self.fullscreen_check = QCheckBox("Teljes képernyő (virtuális asztal nélkül)")
         self.gamescope_check = QCheckBox("Skálázás gamescope-pal (Wayland, kis felbontású játékhoz)")
+        self.cnc_ddraw_check = QCheckBox("Skálázás cnc-ddraw-val (régi 2D-s DirectDraw-játékhoz)")
+        self.cnc_ddraw_check.setToolTip(
+            "A játék mappájába kerülő ddraw.dll a képet a teljes képernyőre nagyítja, "
+            "a beállított felbontástól függetlenül. Első indításkor letölti (kb. 3 MB)."
+        )
 
         self.resolution_combo = QComboBox()
         self.resolution_combo.setEditable(True)
@@ -112,6 +117,7 @@ class WineSettingsEditor(QWidget):
         display_layout = QVBoxLayout(display)
         display_layout.addWidget(self.fullscreen_check)
         display_layout.addWidget(self.gamescope_check)
+        display_layout.addWidget(self.cnc_ddraw_check)
         resolution_form = QFormLayout()
         resolution_form.addRow("Játék felbontása:", self.resolution_combo)
         display_layout.addLayout(resolution_form)
@@ -171,6 +177,7 @@ class WineSettingsEditor(QWidget):
 
         self.fullscreen_check.setChecked(bool(settings.get("fullscreen")))
         self.gamescope_check.setChecked(bool(settings.get("gamescope")))
+        self.cnc_ddraw_check.setChecked(bool(settings.get("cnc_ddraw")))
         self.resolution_combo.setCurrentText(str(settings.get("resolution", "1024x768")))
         self.sync_check.setChecked(bool(settings.get("disable_sync")))
         self.prime_check.setChecked(bool(settings.get("prime_offload")))
@@ -210,6 +217,12 @@ class WineSettingsEditor(QWidget):
         result["windows_version"] = self.windows_combo.currentData()
         result["fullscreen"] = self.fullscreen_check.isChecked()
         result["gamescope"] = self.gamescope_check.isChecked()
+
+        # A profil szótáras (egyedi ddraw.ini-értékes) beállítása bekapcsolva megmarad.
+        if not self.cnc_ddraw_check.isChecked():
+            result["cnc_ddraw"] = False
+        elif not result.get("cnc_ddraw"):
+            result["cnc_ddraw"] = True
         result["disable_sync"] = self.sync_check.isChecked()
         result["prime_offload"] = self.prime_check.isChecked()
 

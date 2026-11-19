@@ -157,6 +157,13 @@ def wine_extra_env(game: dict) -> dict:
     for key, value in (settings.get("env") or {}).items():
         extra[str(key)] = str(value)
 
+    # cnc-ddraw: a játék mappájában lévő ddraw.dll kell a Wine beépítettje helyett.
+    if settings.get("cnc_ddraw"):
+        overrides = extra.get("WINEDLLOVERRIDES", "")
+
+        if "ddraw" not in overrides.lower():
+            extra["WINEDLLOVERRIDES"] = ";".join(part for part in (overrides, "ddraw=n,b") if part)
+
     return extra
 
 
@@ -365,6 +372,22 @@ def apply_wine_settings(
 
                 if output:
                     output(f"[{error}]")
+
+    # cnc-ddraw: már most a gyorsítótárba kerül, hogy az első indításhoz ne kelljen internet.
+    # Hiba esetén az indítás újra megpróbálja.
+    if settings.get("cnc_ddraw") and not cancelled():
+        from apps.core import cnc_ddraw
+
+        if not cnc_ddraw.is_cached():
+            say("A cnc-ddraw (DirectDraw-skálázó) letöltése...")
+
+            try:
+                cnc_ddraw.download(output)
+            except cnc_ddraw.CncDdrawError as error:
+                logger.warning("%s", error)
+
+                if output:
+                    output(f"[{error} Az első indításkor újra megpróbálom.]")
 
     verbs = [str(verb) for verb in settings.get("winetricks") or []]
 
