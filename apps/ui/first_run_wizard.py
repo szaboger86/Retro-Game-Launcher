@@ -22,9 +22,10 @@ from PySide6.QtWidgets import (
     QWizardPage,
 )
 
-from apps.core import dependencies, wine_mono, wine_runners
+from apps.core import dependencies, midi_service, wine_mono, wine_runners
 from apps.core.app_settings import load_settings, save_settings
 from apps.core.logger import get_logger
+from apps.ui.midi_repair import SILENT_TEXT, repair_with_dialog
 from apps.ui.runner_dialog import run_runner_preparation
 
 
@@ -262,6 +263,16 @@ class DependenciesPage(QWizardPage):
         self.output.setMaximumHeight(110)
         self.output.setVisible(False)
 
+        # A frissen telepített Debian FluidSynth-szolgáltatás hangkimenet nélkül fut.
+        self.midi_label = QLabel(SILENT_TEXT)
+        self.midi_label.setWordWrap(True)
+        self.midi_label.setStyleSheet("color: #d9534f;")
+        self.midi_button = QPushButton("MIDI-hang javítása...")
+        self.midi_button.clicked.connect(self._repair_midi)
+        midi_row = QHBoxLayout()
+        midi_row.addWidget(self.midi_label, 1)
+        midi_row.addWidget(self.midi_button)
+
         buttons = QHBoxLayout()
         buttons.addWidget(self.install_button)
         buttons.addWidget(self.copy_button)
@@ -273,6 +284,7 @@ class DependenciesPage(QWizardPage):
         layout.addWidget(self.status_label)
         layout.addWidget(self.optional_check)
         layout.addLayout(buttons)
+        layout.addLayout(midi_row)
         layout.addWidget(self.output)
 
         self._process: QProcess | None = None
@@ -309,6 +321,10 @@ class DependenciesPage(QWizardPage):
         self.table.resizeRowsToContents()
         self.table.setMinimumHeight(min(260, 30 * (len(results) + 1) + 10))
 
+        silent = midi_service.audio_status() == midi_service.STATUS_SILENT
+        self.midi_label.setVisible(silent)
+        self.midi_button.setVisible(silent)
+
         packages = self._missing()
         self.install_button.setEnabled(bool(packages) and dependencies.can_install_with_apt())
         self.copy_button.setEnabled(bool(packages))
@@ -328,6 +344,10 @@ class DependenciesPage(QWizardPage):
                 "Hiányzik: " + ", ".join(packages) + "\nTelepítsd a rendszer csomagkezelőjével, pl.:\n"
                 + dependencies.manual_command(packages)
             )
+
+    def _repair_midi(self) -> None:
+        repair_with_dialog(self)
+        self.refresh()
 
     def _kinds(self) -> tuple[str, ...]:
         kinds = (dependencies.REQUIRED, dependencies.RECOMMENDED)

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from apps.core import midi_service
+from apps.ui.midi_repair import SILENT_TEXT, repair_with_dialog
 from apps.core.game_store import APP_DATA_DIR
 from apps.core.logger import CLEANUP_LABELS, CLEANUP_MODES
 from apps.core.wine_settings import WINE_PREFIXES_DIR
@@ -198,6 +199,9 @@ class SettingsDialog(QDialog):
         self.midi_start_button = QPushButton("Szolgáltatás indítása")
         self.midi_start_button.clicked.connect(self._start_midi)
 
+        self.midi_repair_button = QPushButton("Hang javítása")
+        self.midi_repair_button.clicked.connect(self._repair_midi)
+
         self.midi_stop_button = QPushButton("Szolgáltatás leállítása")
         self.midi_stop_button.clicked.connect(self._stop_midi)
 
@@ -211,6 +215,7 @@ class SettingsDialog(QDialog):
         midi_layout = QVBoxLayout(midi_box)
         midi_layout.addWidget(self.midi_status_label)
         midi_layout.addWidget(self.midi_install_button)
+        midi_layout.addWidget(self.midi_repair_button)
         midi_layout.addWidget(self.midi_start_button)
         midi_layout.addWidget(self.midi_stop_button)
         midi_layout.addWidget(hint)
@@ -233,12 +238,16 @@ class SettingsDialog(QDialog):
                 midi_service.start()
 
         installed = midi_service.is_installed()
-        running = installed and midi_service.is_running()
+        status = midi_service.audio_status() if installed else midi_service.STATUS_STOPPED
+        running = status != midi_service.STATUS_STOPPED
+        silent = status == midi_service.STATUS_SILENT
 
         if installing:
             text = "Telepítés folyamatban a terminálban..."
         elif not installed:
             text = "Nincs telepítve."
+        elif silent:
+            text = "Telepítve, a szolgáltatás fut, de NEM SZÓL.\n" + SILENT_TEXT
         elif running:
             text = "Telepítve, a szolgáltatás fut."
         else:
@@ -247,6 +256,7 @@ class SettingsDialog(QDialog):
         self.midi_status_label.setText(text)
         self.midi_install_button.setVisible(not installed)
         self.midi_install_button.setEnabled(not installing)
+        self.midi_repair_button.setVisible(installed and silent)
         self.midi_start_button.setVisible(installed)
         self.midi_stop_button.setVisible(installed)
         self.midi_start_button.setEnabled(not running)
@@ -275,6 +285,10 @@ class SettingsDialog(QDialog):
                 f"A szolgáltatás nem indult el. Részletek: {APP_DATA_DIR / 'fluidsynth.log'}",
             )
 
+        self._refresh_midi_status()
+
+    def _repair_midi(self) -> None:
+        repair_with_dialog(self)
         self._refresh_midi_status()
 
     def _stop_midi(self) -> None:
