@@ -9,6 +9,9 @@ gyorsítótárába (~/.cache/wine, ezt a Wine is használja), és csendben felte
 
 A szükséges verziót a Wine appwiz.cpl fájlja tartalmazza ("wine-mono-9.4.0-x86.msi"),
 így a rendszer Wine-jához és a letöltött Wine-verziókhoz is a megfelelő kerül.
+
+Az első indítás varázslója (Wine-verziók oldal) a telepítőket előre is letöltheti,
+így a játék telepítésekor már nem kell internet.
 """
 
 from __future__ import annotations
@@ -70,11 +73,46 @@ def required_version(runner_bin: Path | None = None) -> str | None:
     return None
 
 
-def _download(version: str, output: Callable[[str], None] | None) -> Path:
-    target = MONO_CACHE_DIR / f"wine-mono-{version}-x86.msi"
+def cached_file(version: str) -> Path | None:
+    """A gyorsítótárban lévő telepítő, ha már le van töltve."""
 
-    if target.is_file() and target.stat().st_size > 0:
-        return target
+    target = MONO_CACHE_DIR / f"wine-mono-{version}-x86.msi"
+    return target if target.is_file() and target.stat().st_size > 0 else None
+
+
+def wine_versions() -> list[tuple[str, Path | None]]:
+    """
+    A gépen használható Wine-ok (felirat, bin mappa; None = a rendszer Wine-ja):
+    a rendszer Wine-ja (ha van) és a ~/Games/runners alá letöltött Wine-verziók.
+    """
+
+    from apps.core import wine_runners
+
+    result: list[tuple[str, Path | None]] = []
+
+    if shutil.which("wine"):
+        result.append(("A rendszer Wine-ja", None))
+
+    for name in wine_runners.RUNNERS:
+        if wine_runners.is_installed(name):
+            root = wine_runners.runner_path(name)
+            bin_dir = next(
+                (root / sub for sub in ("bin", "files/bin") if (root / sub / "wine").is_file()), None
+            )
+            result.append((name, bin_dir))
+
+    return result
+
+
+def download(version: str, output: Callable[[str], None] | None = None) -> Path:
+    """Letölti a telepítőt a ~/.cache/wine mappába (ha még nincs ott); visszaadja az útvonalát."""
+
+    cached = cached_file(version)
+
+    if cached is not None:
+        return cached
+
+    target = MONO_CACHE_DIR / f"wine-mono-{version}-x86.msi"
 
     MONO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     url = MONO_URL.format(version=version)
@@ -115,7 +153,7 @@ def install(
     if version is None:
         raise WineMonoError("Nem derült ki, melyik Wine Mono verzió kell ehhez a Wine-hoz.")
 
-    msi = _download(version, output)
+    msi = download(version, output)
 
     if output:
         output(f"$ wine msiexec /i {msi} /qn")
