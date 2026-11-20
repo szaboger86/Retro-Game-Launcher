@@ -29,6 +29,10 @@ DEFAULT_SETTINGS = {
     # A launcher naplójának törlése: "manual" (csak kézzel), "weekly" vagy "monthly".
     "log_cleanup": "manual",
     "log_cleared_at": None,  # az utolsó törlés ideje (ISO), ettől számít az időköz
+    # Hibakeresés mód: a részletes (DEBUG) sorok is a naplóba kerülnek.
+    "log_debug": False,
+    # A kikapcsolt funkciók naplója (apps/core/logger.py LOG_AREAS kulcsai); a hibák így is naplózódnak.
+    "log_areas_off": [],
 }
 
 

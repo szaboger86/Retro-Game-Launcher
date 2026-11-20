@@ -3,6 +3,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
 from apps.core import midi_service
 from apps.ui.midi_repair import SILENT_TEXT, repair_with_dialog
 from apps.core.game_store import APP_DATA_DIR
-from apps.core.logger import CLEANUP_LABELS, CLEANUP_MODES
+from apps.core.logger import CLEANUP_LABELS, CLEANUP_MODES, LOG_AREAS, apply_log_settings
 from apps.core.wine_settings import WINE_PREFIXES_DIR
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
 from apps.ui.theme import THEME_DARK, THEME_LIGHT
@@ -56,6 +57,7 @@ class SettingsDialog(QDialog):
         self._add_category("Hang", self._build_sound_page())
         self.wine_page = WinePrefixPage()
         self._add_category("Wine", self.wine_page)
+        self._add_category("Naplózás", self._build_logging_page())
 
         self.category_list.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.category_list.setCurrentRow(1)
@@ -160,7 +162,46 @@ class SettingsDialog(QDialog):
         note.setWordWrap(True)
         box_layout.addWidget(note)
 
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(box)
+        layout.addStretch()
+
+        return page
+
+    def _build_logging_page(self) -> QWidget:
         # A launcher saját naplója; a játékok naplói a játék Tulajdonságok > Naplók fülén.
+        self.log_debug_check = QCheckBox("Hibakeresés mód (minden részlet a naplóba kerül)")
+        self.log_debug_check.setChecked(bool(self._settings.get("log_debug")))
+
+        level_note = QLabel(
+            "Kikapcsolva csak az alap naplózás megy: a fontos események (indítás, telepítés), "
+            "a figyelmeztetések és a hibák. Hibakereséshez kapcsold be, utána érdemes "
+            "visszakapcsolni, hogy a napló ne teljen meg felesleges sorokkal."
+        )
+        level_note.setWordWrap(True)
+
+        level_box = QGroupBox("Részletesség")
+        level_layout = QVBoxLayout(level_box)
+        level_layout.addWidget(self.log_debug_check)
+        level_layout.addWidget(level_note)
+
+        disabled = set(self._settings.get("log_areas_off") or [])
+        self.log_area_checks: dict[str, QCheckBox] = {}
+
+        area_box = QGroupBox("Funkciók naplózása")
+        area_layout = QVBoxLayout(area_box)
+
+        for key, (label, _prefixes) in LOG_AREAS.items():
+            check = QCheckBox(label)
+            check.setChecked(key not in disabled)
+            self.log_area_checks[key] = check
+            area_layout.addWidget(check)
+
+        area_note = QLabel("A kikapcsolt funkciók hibái és figyelmeztetései így is a naplóba kerülnek.")
+        area_note.setWordWrap(True)
+        area_layout.addWidget(area_note)
+
         self.log_cleanup_combo = QComboBox()
 
         for mode in CLEANUP_MODES:
@@ -170,9 +211,9 @@ class SettingsDialog(QDialog):
             max(0, self.log_cleanup_combo.findData(self._settings.get("log_cleanup")))
         )
 
-        log_box = QGroupBox("A launcher naplója")
+        log_box = QGroupBox("Napló törlése")
         log_form = QFormLayout(log_box)
-        log_form.addRow("Napló törlése:", self.log_cleanup_combo)
+        log_form.addRow("Törlés:", self.log_cleanup_combo)
         log_note = QLabel(
             "A napló a program indításakor törlődik, ha a választott időköz letelt. "
             "Kézzel a Súgó > Napló megnyitása ablakban törölhető. "
@@ -183,7 +224,8 @@ class SettingsDialog(QDialog):
 
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(box)
+        layout.addWidget(level_box)
+        layout.addWidget(area_box)
         layout.addWidget(log_box)
         layout.addStretch()
 
@@ -301,9 +343,14 @@ class SettingsDialog(QDialog):
         self._settings["view_mode"] = VIEW_LIST if self.list_radio.isChecked() else VIEW_GRID
         self._settings["theme"] = THEME_LIGHT if self.light_radio.isChecked() else THEME_DARK
         self._settings["log_cleanup"] = self.log_cleanup_combo.currentData()
+        self._settings["log_debug"] = self.log_debug_check.isChecked()
+        self._settings["log_areas_off"] = [
+            key for key, check in self.log_area_checks.items() if not check.isChecked()
+        ]
 
         # A napló törlésekor (a logger) a log_cleared_at időközben változhatott.
         current = load_settings()
         self._settings["log_cleared_at"] = current.get("log_cleared_at")
         save_settings(self._settings)
+        apply_log_settings(self._settings)
         self.accept()
