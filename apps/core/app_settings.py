@@ -35,6 +35,8 @@ DEFAULT_SETTINGS = {
     "log_areas_off": [],
     # A MIDI (FluidSynth) hangereje, a -g kapcsoló értéke (apps/core/midi_service.py).
     "midi_gain": 1.0,
+    # A MIDI hangkészlete (SoundFont .sf2/.sf3); üres: a rendszer alapértelmezettje.
+    "midi_soundfont": "",
 }
 
 
