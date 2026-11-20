@@ -42,14 +42,20 @@ class KWinRuleError(Exception):
 def available() -> bool:
     """Igaz, ha KDE fut, és a szabály beírható (kwriteconfig6)."""
 
+    from apps.core.display_session import is_wayland
+
+    # Csak Waylanden kell: X11-en a Wine maga kezeli a teljes képernyőt, és a szabály
+    # a kis indítóablakokat (pl. DCCD002) is teljes képernyőre kényszerítené.
     desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
-    return "KDE" in desktop and shutil.which("kwriteconfig6") is not None
+    return "KDE" in desktop and is_wayland() and shutil.which("kwriteconfig6") is not None
 
 
 def window_class(settings: dict, executable_path: str) -> str:
     """Az indított játék ablakosztálya: gamescope-nál "gamescope", Wine-nál az .exe kisbetűs neve."""
 
-    if settings.get("gamescope"):
+    from apps.core.display_session import gamescope_enabled
+
+    if gamescope_enabled(settings):
         return "gamescope"
 
     return Path(executable_path).name.lower()

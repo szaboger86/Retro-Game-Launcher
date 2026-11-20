@@ -143,7 +143,7 @@ def build_exec_command(
         # Gamescope-os és lemezes (felcsatolandó ISO-s) játéknál a parancsikon magát
         # a launchert hívja, mert a bonyolult parancs (idézőjelek, ISO felcsatolás)
         # nem adható át megbízhatóan egy .desktop Exec sorban.
-        if name and (settings.get("gamescope") or on_mounted_disc):
+        if name and (settings.get("gamescope") or on_mounted_disc):  # "wayland" is: a launcher dönt
             return launcher_exec_prefix() + " --launch " + _quote_desktop_arg(display_name(game_stub))
 
         return build_wine_exec_string(game_stub, executable_path, _quote_desktop_arg)

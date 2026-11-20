@@ -37,6 +37,11 @@ from apps.ui.wine_prefix_page import WinePrefixPage
 
 logger = get_logger(__name__)
 
+_SOUNDFONT_NAMES = {
+    "gm.dls": "Microsoft GS Wavetable (gm.dls)",
+    "opl-3_fm_128m.sf2": "Sound Blaster FM / OPL3 (OPL-3_FM_128M)",
+}
+
 
 class SettingsDialog(QDialog):
     """
@@ -264,6 +269,17 @@ class SettingsDialog(QDialog):
         self.midi_stop_button = QPushButton("Szolgáltatás leállítása")
         self.midi_stop_button.clicked.connect(self._stop_midi)
 
+        self.midi_restart_button = QPushButton("Szolgáltatás újraindítása")
+        self.midi_restart_button.setToolTip("Ugyanaz, mint: systemctl --user restart fluidsynth")
+        self.midi_restart_button.clicked.connect(self._restart_midi)
+
+        self.midi_silence_button = QPushButton("Beragadt hangok elhallgattatása")
+        self.midi_silence_button.setToolTip(
+            "Ha egy játék vagy lejátszó megszakítása után tovább szól egy hang: "
+            "\"minden hang ki\" jelzés, újraindítás nélkül."
+        )
+        self.midi_silence_button.clicked.connect(self._silence_midi)
+
         hint = QLabel(
             "Régi játékok (pl. DCCD002) MIDI-zenéjéhez kell. A szolgáltatás FluidSynth-tel "
             "fut a háttérben, a telepítés terminálban történik (a sudo-jelszót ott kell megadni)."
@@ -310,7 +326,8 @@ class SettingsDialog(QDialog):
         soundfont_row.addWidget(soundfont_browse)
 
         gain_note = QLabel(
-            "A hangkészlet a MIDI-zene hangszereinek hangja (SoundFont, .sf2/.sf3). "
+            "A hangkészlet a MIDI-zene hangszereinek hangja (SoundFont .sf2/.sf3, vagy a Windows "
+            "gm.dls fájlja: a Microsoft GS Wavetable hangzása). "
             "További ingyenes hangkészletek: opl3-soundfont (Sound Blaster FM), "
             f"musescore-general-soundfont csomag. Az OK gombra érvényesül (a szolgáltatás újraindul). {recommended} fölött a "
             "hangosabb részeknél torzulhat."
@@ -327,6 +344,11 @@ class SettingsDialog(QDialog):
         midi_layout.addWidget(self.midi_repair_button)
         midi_layout.addWidget(self.midi_start_button)
         midi_layout.addWidget(self.midi_stop_button)
+
+        troubleshoot_row = QHBoxLayout()
+        troubleshoot_row.addWidget(self.midi_restart_button)
+        troubleshoot_row.addWidget(self.midi_silence_button)
+        midi_layout.addLayout(troubleshoot_row)
         midi_layout.addWidget(hint)
 
         page = QWidget()
@@ -368,6 +390,10 @@ class SettingsDialog(QDialog):
         self.midi_repair_button.setVisible(installed and silent)
         self.midi_start_button.setVisible(installed)
         self.midi_stop_button.setVisible(installed)
+        self.midi_restart_button.setVisible(installed)
+        self.midi_restart_button.setEnabled(running)
+        self.midi_silence_button.setVisible(installed)
+        self.midi_silence_button.setEnabled(running)
         self.midi_start_button.setEnabled(not running)
         self.midi_stop_button.setEnabled(running)
 
@@ -411,7 +437,9 @@ class SettingsDialog(QDialog):
         if midi_service.is_addon_soundfont(path):
             return
 
-        self.midi_soundfont_combo.addItem(f"{path.stem} ({size})", str(path))
+        # Ismert hangkészletek beszédesebb névvel.
+        label = _SOUNDFONT_NAMES.get(path.name.lower(), path.stem)
+        self.midi_soundfont_combo.addItem(f"{label} ({size})", str(path))
         self.midi_soundfont_combo.setItemData(
             self.midi_soundfont_combo.count() - 1, str(path), Qt.ItemDataRole.ToolTipRole
         )
@@ -421,7 +449,7 @@ class SettingsDialog(QDialog):
             self,
             "Hangkészlet (SoundFont) kiválasztása",
             str(Path.home()),
-            "SoundFont (*.sf2 *.sf3 *.SF2 *.SF3)",
+            "Hangkészlet (*.sf2 *.sf3 *.dls *.SF2 *.SF3 *.DLS)",
         )
 
         if not selected:
@@ -442,6 +470,35 @@ class SettingsDialog(QDialog):
     def _repair_midi(self) -> None:
         repair_with_dialog(self)
         self._refresh_midi_status()
+
+    def _restart_midi(self) -> None:
+        self.status_line.setText("A MIDI-szolgáltatás újraindítása, kis türelmet…")
+        self.midi_restart_button.setEnabled(False)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        QApplication.processEvents()
+
+        try:
+            midi_service.restart()
+        except (RuntimeError, OSError) as error:
+            logger.warning("%s", error)
+            QApplication.restoreOverrideCursor()
+            self.status_line.clear()
+            QMessageBox.warning(self, "MIDI", str(error))
+        else:
+            QApplication.restoreOverrideCursor()
+            self.status_line.setText("A MIDI-szolgáltatás újraindult.")
+
+        self._refresh_midi_status()
+
+    def _silence_midi(self) -> None:
+        if midi_service.silence():
+            self.status_line.setText("A beragadt hangok elhallgattatva.")
+        else:
+            QMessageBox.warning(
+                self, "MIDI",
+                "A \"minden hang ki\" jelzés nem ment el (fut a FluidSynth, és telepítve van "
+                "az alsa-utils aseqsend parancsa?). Próbáld a szolgáltatás újraindítását.",
+            )
 
     def _stop_midi(self) -> None:
         if not midi_service.stop():

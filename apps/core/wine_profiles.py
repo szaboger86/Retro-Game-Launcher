@@ -99,15 +99,20 @@ PROFILES: dict[str, dict] = {
         "cover": "icons/DCCD002.png",
         # A lemez 256 színű DirectDraw-os demói Wine alatt fekete képet adnak; a cnc-ddraw
         # a demó mappájába kerül (az írható rétegbe), a menüt és a többi demót nem érinti.
-        "cnc_ddraw_paths": ["demok/Lordor2"],
+        # Time Commando (TIMEWIN.EXE): kis felbontású DirectDraw, cnc-ddraw nélkül a gamescope
+        # 800x600-as képének bal felső negyedébe kerül (2026-11-20).
+        "cnc_ddraw_paths": ["demok/Lordor2", "demok/TIME"],
         # Lemezről futó játék (nincs telepítője): telepítősként felvéve is Játék CD lesz.
         "disc_executable": "DCCD002.exe",
         "settings": {
             "windows_version": "win10",
             "resolution": "800x600",
             "fullscreen": True,
-            "gamescope": True,
-            # KDE Waylanden a gamescope -f nem érvényesül (csak Super+F után).
+            # A user tesztje szerint (2026-11-20) Waylanden ez a legjobb: gamescope nélkül,
+            # cnc-ddraw a lemez gyökerében (DCCD002.exe mellett) és a demók mappáiban, a
+            # dccd002.exe ablaka KDE-ablakszabállyal teljes képernyős. X11-en eddig rosszabb.
+            "gamescope": False,
+            "cnc_ddraw": True,
             "kwin_fullscreen": True,
             "arch": "win32",
             # A nfo szerint kompatibilitási mód nélkül van hang és MIDI is,
