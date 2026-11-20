@@ -99,7 +99,9 @@ PROFILES: dict[str, dict] = {
         "cover": "icons/DCCD002.png",
         # A lemez 256 színű DirectDraw-os demói Wine alatt fekete képet adnak; a cnc-ddraw
         # a demó mappájába kerül (az írható rétegbe), a menüt és a többi demót nem érinti.
-        "cnc_ddraw_paths": ["demok/Lordor2"],
+        # Time Commando (TIMEWIN.EXE): kis felbontású DirectDraw, cnc-ddraw nélkül a gamescope
+        # 800x600-as képének bal felső negyedébe kerül (2026-11-20).
+        "cnc_ddraw_paths": ["demok/Lordor2", "demok/TIME"],
         # Lemezről futó játék (nincs telepítője): telepítősként felvéve is Játék CD lesz.
         "disc_executable": "DCCD002.exe",
         "settings": {
