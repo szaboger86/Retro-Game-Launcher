@@ -801,6 +801,7 @@ def _run_own_uninstaller(window, game, uninstaller) -> bool:
     process.finished.connect(lambda *_: dialog.accept())
     process.errorOccurred.connect(lambda *_: dialog.accept())
     process.start("sh", ["-c", 'wine "$1"; wineserver -w', "sh", str(uninstaller)])
+    logger.info("Az eredeti eltávolító indul: %s", uninstaller)
 
     result = dialog.exec()
 
@@ -856,9 +857,11 @@ def delete_selected_game(window):
     desktop_icon_path = game.get("desktop_icon_path", "")
 
     uninstaller = _own_uninstaller(game)
+    logger.info("Játék eltávolítása: %s (saját eltávolító: %s)", name, uninstaller or "nincs")
 
     if uninstaller is not None:
         choice = _ask_uninstall_mode(window, name, uninstaller)
+        logger.info("Eltávolítási mód: %s", choice or "mégse")
 
         if choice is None:
             return
@@ -917,6 +920,7 @@ def delete_selected_game(window):
     )
 
     window._reload_games()
+    logger.info("Játék eltávolítva: %s", name)
 
     QMessageBox.information(
         window,
