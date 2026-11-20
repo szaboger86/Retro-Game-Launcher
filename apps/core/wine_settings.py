@@ -158,7 +158,9 @@ def wine_extra_env(game: dict) -> dict:
         extra[str(key)] = str(value)
 
     # cnc-ddraw: a játék mappájában lévő ddraw.dll kell a Wine beépítettje helyett.
-    if settings.get("cnc_ddraw"):
+    from apps.core import cnc_ddraw
+
+    if cnc_ddraw.wanted(game):
         overrides = extra.get("WINEDLLOVERRIDES", "")
 
         if "ddraw" not in overrides.lower():

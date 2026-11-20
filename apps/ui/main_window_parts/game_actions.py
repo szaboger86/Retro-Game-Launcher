@@ -71,8 +71,10 @@ from apps.core.iso_mount import (
     game_discs,
     link_cdrom_drive,
     mount_iso,
+    disc_changes_dir,
     mount_point_for,
     resolve_on_disc,
+    writable_disc,
     unmount_iso,
 )
 from apps.core.wine_settings import (
@@ -704,7 +706,7 @@ def remove_wine_data(window, game):
     for mount_dir in mount_dirs:
         unmount_iso(mount_dir)
 
-    for target in (prefix, *mount_dirs):
+    for target in (prefix, *mount_dirs, disc_changes_dir(game_slug(game))):
         try:
             if target.is_dir() and not os.path.ismount(target):
                 shutil.rmtree(target)
@@ -994,12 +996,19 @@ def _mount_game_iso_if_needed(game) -> Path | None:
     mount_dir = None
 
     try:
-        mount_dir = mount_iso(iso_path, mount_point_for(game_slug(game)))
+        mount_point = mount_point_for(game_slug(game))
+        disc_dir = mount_iso(iso_path, mount_point)
+        mount_dir = disc_dir
+
+        # Lemezről futó játéknál írható réteg a lemez fölé (lásd iso_mount.writable_disc):
+        # a régi játékok gyakran írásra nyitják meg a saját fájljaikat a CD-n.
+        if game.get("disc_executable"):
+            mount_dir = writable_disc(disc_dir, mount_point, game_slug(game))
 
         # A meghajtó beállítása a prefixbe ír: nem létező prefixnél kihagyjuk, hogy ne
         # jöjjön létre egy alapértelmezett, profil nélküli prefix.
         if (wine_prefix_path(game) / "system.reg").exists():
-            link_cdrom_drive(wine_prefix_path(game), mount_dir)
+            link_cdrom_drive(wine_prefix_path(game), mount_dir, device_source=disc_dir)
             mark_drive_as_cdrom(game)
     except Exception as error:
         logger.warning("Az ISO felcsatolása indításkor nem sikerült: %s", error)
@@ -1261,6 +1270,8 @@ def launch_game(window, game, use_desktop_entry=True):
     if game_type == "wine" and not _ensure_wine_prefix(window, game):
         return
 
+    disc_root = None
+
     if game_type == "wine" and game.get("disc_executable"):
         # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni. A mentett
         # útvonal a launcher mounts/ mappájára mutat, de az udisks a /media alá csatol:
@@ -1268,6 +1279,7 @@ def launch_game(window, game, use_desktop_entry=True):
         mount_dir = _mount_game_iso_if_needed(game)
 
         if mount_dir is not None:
+            disc_root = Path(mount_dir)
             on_disc = resolve_on_disc(Path(mount_dir), str(game["disc_executable"]))
 
             if on_disc is not None:
@@ -1306,7 +1318,7 @@ def launch_game(window, game, use_desktop_entry=True):
             apply_config_values(game)
 
             try:
-                cnc_ddraw.ensure_for_game(game, executable_path)
+                cnc_ddraw.ensure_for_game(game, executable_path, disc_root)
             except (cnc_ddraw.CncDdrawError, OSError) as error:
                 logger.warning("A cnc-ddraw előkészítése nem sikerült: %s", error)
                 QMessageBox.warning(

@@ -23,6 +23,14 @@ logger = get_logger(__name__)
 
 MOUNTS_DIR = APP_DATA_DIR / "mounts"
 
+# Írható lemez (átfedés): a lemezről futó régi játékok gyakran írásra nyitják meg a
+# saját fájljaikat a CD-n (pl. a DCCD002 Lords of the Realms 2 demója: status.txt).
+# A Windows 95 CD-kezelője ezt engedte, a Wine (mint az NT-alapú Windowsok) nem, és a
+# játék elakad. A fuse-overlayfs a csak olvasható lemez fölé egy írható réteget tesz:
+# a játék a lemezt írhatónak látja, a változások játékonként ide kerülnek, az ISO
+# érintetlen marad (hasonló, mint a Vista óta a Windows VirtualStore-ja).
+DISC_CHANGES_DIR = APP_DATA_DIR / "disc-changes"
+
 # A Wine a D:, E: ... betűket a gép valódi lemezeihez (pl. USB) rendeli és felülírja,
 # ezért az ISO-nak olyan betű kell, amit a Wine nem oszt ki magától.
 ISO_DRIVE_LETTER = "r"
@@ -210,6 +218,49 @@ def device_for_mount(source: Path) -> str | None:
     return None
 
 
+# Az udisks alapból 0400/0500 jogokkal csatolja az ISO-t. A lemez így is csak olvasható
+# (ro), de a fölé tett írható réteg (fuse-overlayfs) átveszi ezeket a jogokat, és a
+# fájlt írásra nem engedi megnyitni; 0644/0755-tel a réteg a fájlt írható másolatba veszi.
+_UDISKS_ISO_OPTIONS = "mode=0644,dmode=0755"
+
+
+def _owner_writable_view(path: Path) -> bool:
+    try:
+        return bool(path.stat().st_mode & 0o200)
+    except OSError:
+        return False
+
+
+def _remount_permissive(lower: Path) -> bool:
+    """A szigorú jogokkal (0400) felcsatolt lemezt 0644/0755-tel csatolja újra, ha nem foglalt."""
+
+    device = device_for_mount(lower)
+
+    if device is None or shutil.which("udisksctl") is None:
+        return False
+
+    try:
+        unmount = subprocess.run(["udisksctl", "unmount", "-b", device], capture_output=True, text=True, timeout=30)
+
+        if unmount.returncode != 0:
+            logger.warning("A lemez nem csatolható újra (foglalt?): %s", unmount.stderr.strip())
+            return False
+
+        mount = subprocess.run(
+            ["udisksctl", "mount", "-b", device, "-o", _UDISKS_ISO_OPTIONS],
+            capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        logger.warning("A lemez újracsatolása nem sikerült: %s", error)
+        return False
+
+    if mount.returncode != 0:
+        logger.warning("A lemez újracsatolása nem sikerült: %s", mount.stderr.strip())
+        return False
+
+    return True
+
+
 def _loop_marker(mount_point: Path) -> Path:
     return mount_point.with_name(mount_point.name + ".loop")
 
@@ -246,7 +297,7 @@ def _mount_with_udisks(iso: Path, mount_point: Path) -> Path | None:
         mounted_at = existing
     else:
         mount = subprocess.run(
-            ["udisksctl", "mount", "-b", device],
+            ["udisksctl", "mount", "-b", device, "-o", _UDISKS_ISO_OPTIONS],
             capture_output=True,
             text=True,
             timeout=60,
@@ -316,6 +367,9 @@ def release_stale_mount(mount_point: Path) -> None:
 
 
 def unmount_iso(mount_point: Path) -> None:
+    # Előbb az írható réteget, különben a lemez foglalt.
+    _unmount_overlay(mount_point)
+
     if _unmount_with_udisks(mount_point):
         return
 
@@ -335,8 +389,102 @@ def unmount_iso(mount_point: Path) -> None:
         logger.warning("Az ISO leválasztása nem sikerült: %s", error)
 
 
-def link_cdrom_drive(prefix: Path, source: Path, letter: str = ISO_DRIVE_LETTER) -> None:
-    """A prefix ISO-meghajtóját (alapból R:) a felcsatolt lemezre irányítja."""
+def overlay_available() -> bool:
+    return shutil.which("fuse-overlayfs") is not None
+
+
+def overlay_mount_point(mount_point: Path) -> Path:
+    """Az írható (átfedéses) nézet mappája a lemez csatolási mappája mellett."""
+
+    return mount_point.with_name(mount_point.name + ".rw")
+
+
+def disc_changes_dir(slug: str) -> Path:
+    return DISC_CHANGES_DIR / slug
+
+
+def _escape_overlay_path(path: Path) -> str:
+    # A fuse-overlayfs -o értékében a vessző és a kettőspont elválasztó.
+    return str(path).replace("\\", "\\\\").replace(",", "\\,").replace(":", "\\:")
+
+
+def writable_disc(lower: Path, mount_point: Path, slug: str) -> Path:
+    """
+    A felcsatolt (csak olvasható) lemez fölé írható réteget tesz, és visszaadja az
+    írható nézetet. Ha a fuse-overlayfs nincs telepítve vagy nem sikerül, a lemezt
+    adja vissza változatlanul (a játék csak olvashatóan látja).
+    """
+
+    if not overlay_available():
+        logger.warning("A fuse-overlayfs nincs telepítve: a lemez csak olvasható marad.")
+        return lower
+
+    merged = overlay_mount_point(mount_point)
+    release_stale_mount(merged)
+
+    if os.path.ismount(merged):
+        return merged
+
+    # Szigorú jogokkal (pl. a Dolphinból vagy régebbi launcherből) felcsatolt lemez:
+    # újracsatolás, különben a réteg sem engedi írni a fájlokat.
+    if not _owner_writable_view(lower) and _remount_permissive(lower):
+        logger.info("A lemez újracsatolva írható jogokkal: %s", lower)
+
+    changes = disc_changes_dir(slug) / mount_point.name
+    upper = changes / "upper"
+    work = changes / "work"
+
+    try:
+        for folder in (upper, work, merged):
+            folder.mkdir(parents=True, exist_ok=True)
+
+        options = (
+            f"lowerdir={_escape_overlay_path(lower)},"
+            f"upperdir={_escape_overlay_path(upper)},"
+            f"workdir={_escape_overlay_path(work)}"
+        )
+        result = subprocess.run(
+            ["fuse-overlayfs", "-o", options, str(merged)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        logger.warning("Az írható lemez (átfedés) nem jött létre: %s", error)
+        return lower
+
+    if result.returncode != 0 or not os.path.ismount(merged):
+        logger.warning("Az írható lemez (átfedés) nem jött létre: %s", result.stderr.strip())
+        return lower
+
+    logger.info("Írható lemez: %s (változások: %s)", merged, upper)
+    return merged
+
+
+def _unmount_overlay(mount_point: Path) -> None:
+    merged = overlay_mount_point(mount_point)
+    release_stale_mount(merged)
+
+    if os.path.ismount(merged):
+        try:
+            subprocess.run(["fusermount3", "-u", str(merged)], capture_output=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            logger.warning("Az írható lemez leválasztása nem sikerült: %s", error)
+
+    try:
+        if merged.is_dir() and not os.path.ismount(merged):
+            merged.rmdir()
+    except OSError:
+        pass
+
+
+def link_cdrom_drive(
+    prefix: Path, source: Path, letter: str = ISO_DRIVE_LETTER, device_source: Path | None = None
+) -> None:
+    """
+    A prefix ISO-meghajtóját (alapból R:) a felcsatolt lemezre irányítja. Írható
+    nézetnél (átfedés) a device_source az eredeti lemez: a kötetcímke onnan jön.
+    """
 
     devices = Path(prefix) / "dosdevices"
     devices.mkdir(parents=True, exist_ok=True)
@@ -354,7 +502,7 @@ def link_cdrom_drive(prefix: Path, source: Path, letter: str = ISO_DRIVE_LETTER)
     # Ha a lemezt az udisks csatolta (loop-eszköz), a Wine a blokkeszközből olvassa a
     # kötetcímkét és a sorozatszámot: ugyanúgy, mint amikor magától veszi fel a meghajtót.
     device_link = devices / f"{letter}::"
-    device = device_for_mount(Path(source))
+    device = device_for_mount(Path(device_source or source))
 
     if device_link.is_symlink():
         device_link.unlink()

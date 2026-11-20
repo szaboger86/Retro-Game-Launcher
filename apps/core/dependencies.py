@@ -200,6 +200,10 @@ DEPENDENCIES: tuple[Dependency, ...] = (
     ),
     Dependency("fuseiso", "fuseiso", "fuseiso", "fuseiso", RECOMMENDED, "ISO lemezképek felcsatolása root nélkül"),
     Dependency(
+        "fuse-overlayfs", "fuse-overlayfs", "fuse-overlayfs", "fuse-overlayfs", RECOMMENDED,
+        "Írható lemez a lemezről futó játékokhoz (a CD-re író régi játékok miatt)",
+    ),
+    Dependency(
         "gamescope", "gamescope", "gamescope", "gamescope", OPTIONAL,
         "Kis felbontású játékok skálázása Waylanden",
     ),

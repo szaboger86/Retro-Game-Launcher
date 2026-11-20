@@ -53,6 +53,10 @@ Támogatott kulcsok (mind elhagyható):
                    játék (gamescope-nál a gamescope) ablakát teljes képernyőre kényszeríti
                    (apps/core/kwin_rules.py)
 
+A profil "cnc_ddraw_paths" kulcsa (a "settings" mellett) a lemez azon mappái (a lemez
+gyökeréhez képest), ahová indításkor cnc-ddraw kerül (az írható lemezrétegbe), pl. egy
+demólemez 256 színű DirectDraw-os demóinál; a ddraw=n,b override ilyenkor is beáll.
+
 A profil "saves" kulcsa (a "settings" mellett, így nem másolódik a játékba) a
 játékmentések és a játék beállításainak helyét adja meg a Tulajdonságok ablak
 Mentések fülének (apps/core/game_saves.py); az útvonalak a keep_paths jelölését
@@ -89,6 +93,9 @@ PROFILES: dict[str, dict] = {
         "label": "DCCD002 (ISO, 32 bites)",
         "match": ["dccd002"],
         "cover": "icons/DCCD002.png",
+        # A lemez 256 színű DirectDraw-os demói Wine alatt fekete képet adnak; a cnc-ddraw
+        # a demó mappájába kerül (az írható rétegbe), a menüt és a többi demót nem érinti.
+        "cnc_ddraw_paths": ["demok/Lordor2"],
         "settings": {
             "windows_version": "win10",
             "resolution": "800x600",
