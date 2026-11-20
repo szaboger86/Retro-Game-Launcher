@@ -37,6 +37,11 @@ from apps.ui.wine_prefix_page import WinePrefixPage
 
 logger = get_logger(__name__)
 
+_SOUNDFONT_NAMES = {
+    "gm.dls": "Microsoft GS Wavetable (gm.dls)",
+    "opl-3_fm_128m.sf2": "Sound Blaster FM / OPL3 (OPL-3_FM_128M)",
+}
+
 
 class SettingsDialog(QDialog):
     """
@@ -412,7 +417,9 @@ class SettingsDialog(QDialog):
         if midi_service.is_addon_soundfont(path):
             return
 
-        self.midi_soundfont_combo.addItem(f"{path.stem} ({size})", str(path))
+        # Ismert hangkészletek beszédesebb névvel.
+        label = _SOUNDFONT_NAMES.get(path.name.lower(), path.stem)
+        self.midi_soundfont_combo.addItem(f"{label} ({size})", str(path))
         self.midi_soundfont_combo.setItemData(
             self.midi_soundfont_combo.count() - 1, str(path), Qt.ItemDataRole.ToolTipRole
         )
