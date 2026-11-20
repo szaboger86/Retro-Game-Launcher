@@ -557,3 +557,36 @@ def apply_settings(gain: float | None = None, soundfont: str | Path | None = Non
 
 def apply_gain(gain: float) -> None:
     apply_settings(gain=gain)
+
+
+def restart() -> None:
+    """
+    A MIDI-szintetizátor újraindítása (Beállítások > Hang): a rendszer szolgáltatását
+    systemctl-lel, a launcher saját példányát leállítással és indítással. Hiba esetén
+    RuntimeError.
+    """
+
+    if service_active():
+        result = _systemctl("restart", SERVICE)
+
+        if result is None or result.returncode != 0:
+            detail = (result.stderr.strip() if result is not None else "") or "systemctl nem érhető el"
+            raise RuntimeError(f"A FluidSynth-szolgáltatás újraindítása nem sikerült: {detail}")
+
+        logger.info("A FluidSynth-szolgáltatás újraindítva.")
+        return
+
+    stop()
+
+    if not start():
+        raise RuntimeError(f"A FluidSynth nem indult újra. Részletek: {LOG_FILE}")
+
+    logger.info("A FluidSynth újraindítva (a launcher saját példánya).")
+
+
+def silence() -> bool:
+    """Beragadt hangok elhallgattatása ("minden hang ki" mind a 16 csatornán)."""
+
+    from apps.core import midi_reset
+
+    return midi_reset.reset_all()
