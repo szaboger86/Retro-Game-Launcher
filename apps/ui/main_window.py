@@ -109,7 +109,7 @@ class MainWindow(QMainWindow):
             title = APP_DISPLAY_NAME
 
         self.setWindowTitle(title)
-        self.resize(1100, 720)
+        self._restore_window_geometry()
 
         setup_menus(self)
         setup_status_bar(self)
@@ -379,3 +379,44 @@ class MainWindow(QMainWindow):
         """
 
         show_log(self)
+
+    # --- ablakméret ------------------------------------------------------
+
+    def _restore_window_geometry(self) -> None:
+        """
+        A legutóbbi ablakméret (és X11-en a hely) visszaállítása. Első indításkor a
+        képernyő kb. 80%-a: a fix 1100x720 X11-en egy nagy kijelzőn kicsi volt
+        (Waylanden a KDE maga jegyezte meg a méretet, 2026-11-20).
+        """
+
+        from PySide6.QtCore import QByteArray
+        from apps.core.app_settings import load_settings
+
+        saved = str(load_settings().get("main_window_geometry") or "")
+
+        if saved and self.restoreGeometry(QByteArray.fromBase64(saved.encode())):
+            return
+
+        screen = self.screen()
+
+        if screen is not None:
+            available = screen.availableGeometry()
+            self.resize(int(available.width() * 0.8), int(available.height() * 0.8))
+        else:
+            self.resize(1100, 720)
+
+    def _save_window_geometry(self) -> None:
+        from apps.core.app_settings import load_settings, save_settings
+
+        settings = load_settings()
+        settings["main_window_geometry"] = bytes(self.saveGeometry().toBase64()).decode()
+        save_settings(settings)
+
+    def closeEvent(self, event) -> None:
+        try:
+            self._save_window_geometry()
+        except OSError as error:
+            logger.warning("Az ablakméret mentése nem sikerült: %s", error)
+
+        super().closeEvent(event)
+
