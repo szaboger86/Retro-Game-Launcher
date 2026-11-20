@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDoubleSpinBox,
+    QFileDialog,
     QDialogButtonBox,
     QFormLayout,
     QGroupBox,
@@ -80,6 +81,14 @@ class SettingsDialog(QDialog):
         )
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
+        self._button_box = buttons
+
+        # Állapotsor a gombok mellett (pl. ha az OK után a MIDI-szolgáltatás újraindul).
+        self.status_line = QLabel()
+        self.status_line.setStyleSheet("color: palette(placeholder-text);")
+        footer = QHBoxLayout()
+        footer.addWidget(self.status_line, 1)
+        footer.addWidget(buttons)
 
         body = QHBoxLayout()
         body.addWidget(self.category_list)
@@ -87,11 +96,13 @@ class SettingsDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addLayout(body)
-        layout.addWidget(buttons)
+        layout.addLayout(footer)
 
     def done(self, result: int) -> None:
-        # A Wine-oldal méretszámoló szála ne fusson tovább a bezárt ablak mögött.
+        # A Wine-oldal méretszámoló szála és a MIDI-állapot figyelése ne fusson tovább
+        # a bezárt ablak mögött.
         self.wine_page.shutdown()
+        self._status_timer.stop()
         super().done(result)
 
     def _add_category(self, title: str, page: QWidget) -> None:
@@ -279,8 +290,29 @@ class SettingsDialog(QDialog):
         recommended = QLocale().toString(midi_service.DEFAULT_GAIN, "f", 1)
         gain_row.addWidget(QLabel(f"(ajánlott: {recommended})"))
 
+        # Hangkészlet (SoundFont): a telepítettek és a tallózott fájl.
+        self._initial_soundfont = midi_service.active_soundfont() or midi_service.configured_soundfont()
+        self.midi_soundfont_combo = QComboBox()
+
+        for path in midi_service.available_soundfonts():
+            self._add_soundfont_item(path)
+
+        self._add_soundfont_item(self._initial_soundfont)
+        self.midi_soundfont_combo.setCurrentIndex(
+            max(0, self.midi_soundfont_combo.findData(str(self._initial_soundfont)))
+        )
+        soundfont_browse = QPushButton("Tallózás…")
+        soundfont_browse.clicked.connect(self._browse_soundfont)
+
+        soundfont_row = QHBoxLayout()
+        soundfont_row.addWidget(QLabel("Hangkészlet:"))
+        soundfont_row.addWidget(self.midi_soundfont_combo, 1)
+        soundfont_row.addWidget(soundfont_browse)
+
         gain_note = QLabel(
-            f"Az OK gombra érvényesül (a szolgáltatás újraindul). {recommended} fölött a "
+            "A hangkészlet a MIDI-zene hangszereinek hangja (SoundFont, .sf2/.sf3). "
+            "További ingyenes hangkészletek: opl3-soundfont (Sound Blaster FM), "
+            f"musescore-general-soundfont csomag. Az OK gombra érvényesül (a szolgáltatás újraindul). {recommended} fölött a "
             "hangosabb részeknél torzulhat."
         )
         gain_note.setWordWrap(True)
@@ -288,6 +320,7 @@ class SettingsDialog(QDialog):
         midi_box = QGroupBox("MIDI")
         midi_layout = QVBoxLayout(midi_box)
         midi_layout.addWidget(self.midi_status_label)
+        midi_layout.addLayout(soundfont_row)
         midi_layout.addLayout(gain_row)
         midi_layout.addWidget(gain_note)
         midi_layout.addWidget(self.midi_install_button)
@@ -363,6 +396,49 @@ class SettingsDialog(QDialog):
 
         self._refresh_midi_status()
 
+    def _add_soundfont_item(self, path) -> None:
+        path = Path(path)
+
+        if self.midi_soundfont_combo.findData(str(path)) != -1:
+            return
+
+        try:
+            size = f"{path.stat().st_size / (1024 * 1024):.0f} MB"
+        except OSError:
+            size = "?"
+
+        # A kiegészítő hangkészlet (pl. FluidR3_GS) önmagában nem szól: nem választható.
+        if midi_service.is_addon_soundfont(path):
+            return
+
+        self.midi_soundfont_combo.addItem(f"{path.stem} ({size})", str(path))
+        self.midi_soundfont_combo.setItemData(
+            self.midi_soundfont_combo.count() - 1, str(path), Qt.ItemDataRole.ToolTipRole
+        )
+
+    def _browse_soundfont(self) -> None:
+        selected, _ = QFileDialog.getOpenFileName(
+            self,
+            "Hangkészlet (SoundFont) kiválasztása",
+            str(Path.home()),
+            "SoundFont (*.sf2 *.sf3 *.SF2 *.SF3)",
+        )
+
+        if not selected:
+            return
+
+        if midi_service.is_addon_soundfont(Path(selected)):
+            QMessageBox.information(
+                self,
+                "Hangkészlet",
+                "Ez csak egy kiegészítő hangkészlet (alap hangszerek nélkül), önmagában "
+                "nem szól, ezért nem választható.",
+            )
+            return
+
+        self._add_soundfont_item(selected)
+        self.midi_soundfont_combo.setCurrentIndex(self.midi_soundfont_combo.findData(str(Path(selected))))
+
     def _repair_midi(self) -> None:
         repair_with_dialog(self)
         self._refresh_midi_status()
@@ -386,22 +462,34 @@ class SettingsDialog(QDialog):
         current = load_settings()
         self._settings["log_cleared_at"] = current.get("log_cleared_at")
         gain = round(self.midi_gain_spin.value(), 1)
+        soundfont = str(self.midi_soundfont_combo.currentData() or "")
         self._settings["midi_gain"] = gain
+        self._settings["midi_soundfont"] = soundfont
         save_settings(self._settings)
         apply_log_settings(self._settings)
 
-        # A MIDI-hangerő csendben érvényesül; csak hiba esetén jön üzenet.
-        # A ténylegesen érvényes értékkel hasonlít: a Debian-szolgáltatás -g nélkül 0.2-n szól,
+        # A ténylegesen érvényes értékekkel hasonlít: a Debian-szolgáltatás -g nélkül 0.2-n szól,
         # akkor is, ha a csúszka (a launcher alapértéke) 1.0-t mutat.
-        if midi_service.is_installed() and gain != round(midi_service.active_gain(), 1):
+        gain_changed = gain != round(midi_service.active_gain(), 1)
+        soundfont_changed = bool(soundfont) and Path(soundfont) != Path(self._initial_soundfont)
+
+        # A MIDI-beállítás csendben érvényesül; csak hiba esetén jön üzenet.
+        if midi_service.is_installed() and (gain_changed or soundfont_changed):
+            # Az újraindítás pár másodperc: az állapotsor jelzi, miért nem zárul be azonnal.
+            self.status_line.setText("A MIDI-szolgáltatás újraindítása, kis türelmet…")
+            self._button_box.setEnabled(False)
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            QApplication.processEvents()
 
             try:
-                midi_service.apply_gain(gain)
+                midi_service.apply_settings(
+                    gain=gain if gain_changed else None,
+                    soundfont=soundfont if soundfont_changed else None,
+                )
             except (RuntimeError, OSError) as error:
                 QApplication.restoreOverrideCursor()
-                logger.warning("A MIDI-hangerő beállítása nem sikerült: %s", error)
-                QMessageBox.warning(self, "MIDI-hangerő", f"A hangerő beállítása nem sikerült:\n\n{error}")
+                logger.warning("A MIDI-beállítás nem sikerült: %s", error)
+                QMessageBox.warning(self, "MIDI", f"A MIDI-beállítás nem sikerült:\n\n{error}")
             else:
                 QApplication.restoreOverrideCursor()
 

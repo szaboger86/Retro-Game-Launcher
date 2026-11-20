@@ -118,7 +118,7 @@ def start() -> bool:
                 "fluidsynth", "-a", "pulseaudio", "-m", "alsa_seq",
                 "-r", "44100", "-z", str(AUDIO_BUFFER), "-c", "4",
                 "-R", "0", "-C", "0", "-g", format_gain(configured_gain()),
-                "-s", "-i", str(SOUNDFONT),
+                "-s", "-i", *(str(path) for path in soundfont_files(configured_soundfont())),
             ],
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -355,26 +355,185 @@ def active_gain() -> float:
     return configured_gain()
 
 
-def apply_gain(gain: float) -> None:
+# A hangkészletek (SoundFont) szokásos helyei: a Debian-csomagoké és a felhasználóé.
+SOUNDFONT_DIRS = (
+    Path("/usr/share/sounds/sf2"),
+    Path("/usr/share/sounds/sf3"),
+    Path("/usr/share/soundfonts"),
+    Path.home() / ".local" / "share" / "soundfonts",
+)
+SOUNDFONT_SUFFIXES = {".sf2", ".sf3"}
+
+# Kiegészítő hangkészletek: önmagukban nincs bennük alap hangszer (a FluidSynth
+# "No preset found"-ot ír, és nem szól), az alapkészlettel együtt kell betölteni.
+# A Debian fluid-soundfont-gs csomagja csak a GS-bővítés (3 MB) a FluidR3_GM-hez.
+ADDON_SOUNDFONTS = {"fluidr3_gs": "FluidR3_GM"}
+
+
+def is_addon_soundfont(path: Path) -> bool:
+    """Kiegészítő (önmagában nem szóló) hangkészlet-e; a Beállításokban nem választható."""
+
+    return path.stem.lower() in ADDON_SOUNDFONTS
+
+
+def addon_base(path: Path) -> Path | None:
+    """A kiegészítő hangkészlet alapkészlete (ugyanabban a mappában), ha van."""
+
+    base = ADDON_SOUNDFONTS.get(path.stem.lower())
+
+    if base is None:
+        return None
+
+    for suffix in (".sf2", ".sf3"):
+        candidate = path.with_name(base + suffix)
+
+        if candidate.is_file():
+            return candidate
+
+    return None
+
+
+def soundfont_files(path: Path) -> list[Path]:
     """
-    A MIDI-hangerő érvényesítése (a Beállítások OK gombjára). A rendszer
-    szolgáltatásánál a ~/.config/fluidsynth -g értékét írja át, és újraindítja;
-    a launcher saját példányát az új értékkel indítja újra. Hiba esetén RuntimeError.
+    A betöltendő fájlok sorrendben: kiegészítőnél előbb az alapkészlet. A FluidSynth-ben
+    a később betöltött készlet élvez elsőbbséget, így a kiegészítő hangszerei szólnak.
     """
 
-    gain = min(MAX_GAIN, max(MIN_GAIN, float(gain)))
+    base = addon_base(path)
+    return [base, path] if base is not None else [path]
+
+
+def available_soundfonts() -> list[Path]:
+    """A telepített hangkészletek (a hivatkozások, pl. default-GM, egyszer szerepelnek)."""
+
+    found: dict[str, Path] = {}
+
+    for folder in SOUNDFONT_DIRS:
+        try:
+            entries = sorted(folder.iterdir(), key=lambda path: path.name.lower())
+        except OSError:
+            continue
+
+        for path in entries:
+            if path.suffix.lower() in SOUNDFONT_SUFFIXES and path.is_file():
+                found.setdefault(os.path.realpath(path), Path(os.path.realpath(path)))
+
+    return list(found.values())
+
+
+def configured_soundfont() -> Path:
+    """A Beállításokban választott hangkészlet (ha nincs vagy eltűnt, az alapértelmezett)."""
+
+    from apps.core.app_settings import load_settings
+
+    chosen = str(load_settings().get("midi_soundfont") or "").strip()
+
+    if chosen and Path(chosen).is_file():
+        return Path(chosen)
+
+    return SOUNDFONT
+
+
+def active_soundfont() -> Path | None:
+    """A futó FluidSynth hangkészlete (a parancssorából), vagy None, ha nem fut."""
+
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+
+        try:
+            args = (proc / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+
+        if not args or Path(args[0].decode(errors="replace")).name != "fluidsynth":
+            continue
+
+        for arg in reversed(args):
+            text = arg.decode(errors="replace")
+
+            if Path(text).suffix.lower() in SOUNDFONT_SUFFIXES:
+                return Path(os.path.realpath(text))
+
+        return None
+
+    return None
+
+
+def _with_option(config_text: str, key: str, value: str) -> str:
+    """A KEY=... sort lecseréli (vagy hozzáadja), a fájl többi részét nem bántja."""
+
+    lines = config_text.splitlines()
+
+    for index, line in enumerate(lines):
+        if line.strip().startswith(f"{key}="):
+            lines[index] = f"{key}={value}"
+            return "\n".join(lines) + "\n"
+
+    return "\n".join([*lines, f"{key}={value}"]) + "\n"
+
+
+def _service_safe_path(path: Path) -> Path:
+    """
+    A Debian-szolgáltatás a SOUND_FONT-ot idézőjelek nélkül adja át ($SOUND_FONT),
+    így a szóközös útvonal szétesne: ilyenkor szóköz nélküli hivatkozást készít.
+    """
+
+    if not any(char.isspace() for char in str(path)):
+        return path
+
+    folder = Path.home() / ".local" / "share" / "soundfonts"
+    folder.mkdir(parents=True, exist_ok=True)
+    link = folder / re.sub(r"\s+", "_", path.name)
+
+    if link.is_symlink() or link.exists():
+        if link.is_symlink() and os.path.realpath(link) == os.path.realpath(path):
+            return link
+
+        link = folder / re.sub(r"\s+", "_", f"{path.stem}-{abs(hash(str(path))) % 10000}{path.suffix}")
+        link.unlink(missing_ok=True)
+
+    link.symlink_to(path)
+    return link
+
+
+def apply_settings(gain: float | None = None, soundfont: str | Path | None = None) -> None:
+    """
+    A MIDI-hangerő és/vagy a hangkészlet érvényesítése (a Beállítások OK gombjára),
+    egyetlen újraindítással. A rendszer szolgáltatásánál a ~/.config/fluidsynth
+    -g és SOUND_FONT értékét írja át, és újraindítja; a launcher saját példányát
+    az új értékekkel indítja újra (azokat a Beállítások már elmentette).
+    Hiba esetén RuntimeError.
+    """
+
+    if gain is not None:
+        gain = min(MAX_GAIN, max(MIN_GAIN, float(gain)))
+
     uses_service = service_active() or USER_CONFIG.is_file()
 
     if uses_service:
         if USER_CONFIG.is_file():
-            current = USER_CONFIG.read_text(encoding="utf-8", errors="replace")
-            text = _with_gain(current, gain)
+            text = USER_CONFIG.read_text(encoding="utf-8", errors="replace")
         else:
-            text = _user_config_text(gain)
+            text = _user_config_text(gain if gain is not None else DEFAULT_GAIN)
+
+        if gain is not None:
+            text = _with_gain(text, gain)
+
+        if soundfont is not None:
+            # Több fájl (kiegészítő + alapkészlet) szóközzel; a szolgáltatás $SOUND_FONT-ja
+            # szavakra bontja, ezért a fájlnevekben nem lehet szóköz (_service_safe_path).
+            files = [str(_service_safe_path(path)) for path in soundfont_files(Path(soundfont))]
+            value = files[0] if len(files) == 1 else '"' + " ".join(files) + '"'
+            text = _with_option(text, "SOUND_FONT", value)
 
         CONFIG_HOME.mkdir(parents=True, exist_ok=True)
         USER_CONFIG.write_text(text, encoding="utf-8")
-        logger.info("MIDI-hangerő: -g %s (%s)", format_gain(gain), USER_CONFIG)
+        changes = [
+            *([f"hangerő -g {format_gain(gain)}"] if gain is not None else []),
+            *([f"hangkészlet: {soundfont}"] if soundfont is not None else []),
+        ]
+        logger.info("MIDI-beállítás: %s (%s)", ", ".join(changes), USER_CONFIG)
 
         if service_active():
             result = _systemctl("restart", SERVICE)
@@ -391,4 +550,8 @@ def apply_gain(gain: float) -> None:
         if not start():
             raise RuntimeError(f"A FluidSynth nem indult újra. Részletek: {LOG_FILE}")
 
-    logger.info("MIDI-hangerő: -g %s (a launcher saját FluidSynth-e)", format_gain(gain))
+    logger.info("MIDI-beállítás alkalmazva (a launcher saját FluidSynth-e)")
+
+
+def apply_gain(gain: float) -> None:
+    apply_settings(gain=gain)

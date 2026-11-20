@@ -36,7 +36,13 @@ def open_settings(window):
     from apps.ui.main_window_parts.game_list import apply_view_mode
     from apps.ui.settings_dialog import SettingsDialog
 
-    if SettingsDialog(window).exec():
+    dialog = SettingsDialog(window)
+    accepted = dialog.exec()
+    # Bezárás után ne maradjon a főablak gyerekeként (az időzítője tovább futna, és a
+    # kilépéskori felszabadításnál szegmentálási hibát okozott, 2026-11-20).
+    dialog.deleteLater()
+
+    if accepted:
         from apps.core.app_settings import load_settings
         from apps.ui.theme import apply_theme
 
