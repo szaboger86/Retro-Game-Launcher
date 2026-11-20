@@ -58,6 +58,8 @@ from apps.ui.game_properties_dialog import GamePropertiesDialog
 
 from apps.core import cnc_ddraw, kwin_rules
 from apps.core import log_filter as _log_filter_module
+from apps.core import midi_reset as _midi_reset_module
+from apps.core import midi_service
 from apps.core.covers import effective_icon
 from apps.core.game_config import apply_config_values
 from apps.core.game_logs import KIND_LAUNCH, delete_game_logs, dxvk_log_level, move_game_logs, new_log_path
@@ -97,6 +99,7 @@ from apps.ui.wine_install_dialog import WineInstallDialog
 logger = get_logger(__name__)
 
 LOG_FILTER_SCRIPT = Path(_log_filter_module.__file__).resolve()
+MIDI_RESET_SCRIPT = Path(_midi_reset_module.__file__).resolve()
 
 def run_wine_installer_and_find_game(window, game_data, installer_path):
     """
@@ -1174,11 +1177,34 @@ def _popen_with_game_log(game, command, cwd=None, env=None):
     target = log_filter.stdin if log_filter is not None else subprocess.DEVNULL
 
     try:
-        subprocess.Popen(command, env=env, cwd=cwd, stdout=target, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(command, env=env, cwd=cwd, stdout=target, stderr=subprocess.STDOUT)
     finally:
         # A szűrő bemenetét csak a játék tartja nyitva: ha kilép, a szűrő is befejezi.
         if log_filter is not None:
             log_filter.stdin.close()
+
+    _watch_for_stuck_midi(process.pid)
+
+
+def _watch_for_stuck_midi(pid: int) -> None:
+    """
+    A játék kilépése után elengedi a beragadt MIDI-hangokat (apps/core/midi_reset.py),
+    ha fut a FluidSynth. Külön munkamenetben fut, így a launcher bezárása után is.
+    """
+
+    if not midi_service.is_running():
+        return
+
+    try:
+        subprocess.Popen(
+            [sys.executable, "-I", str(MIDI_RESET_SCRIPT), "--wait-pid", str(pid)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as error:
+        logger.warning("A MIDI-hangok figyelője nem indult el: %s", error)
 
 
 def _ensure_kwin_fullscreen_rule(window, game, executable_path: str) -> None:
