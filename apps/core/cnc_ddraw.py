@@ -61,6 +61,14 @@ def enabled(settings: dict) -> bool:
 
 def ini_values(settings: dict) -> dict[str, str]:
     values = dict(DEFAULT_INI)
+
+    # Gamescope-on belül a valódi teljes képernyő felbontást váltana, a gamescope belső
+    # képernyője viszont rögzített (pl. 800x600), így a kép a sarokba kerülne (Time
+    # Commando a DCCD002 menüjéből, 2026-11-20). Ott a keret nélküli mód a jó: a gamescope
+    # teljes képére skáláz (a KDE-s visszaugrás gamescope-on belül nem jön elő).
+    if settings.get("gamescope"):
+        values["windowed"] = "true"
+
     custom = settings.get("cnc_ddraw")
 
     if isinstance(custom, dict):
@@ -160,6 +168,19 @@ def _write_ini(template: Path, target: Path, values: dict[str, str]) -> None:
     target.write_text("\n".join(result) + "\n", encoding="utf-8")
 
 
+def _update_ini(path: Path, values: dict[str, str]) -> None:
+    """A meglévő ddraw.ini [ddraw] szakaszának értékeit a kívántakra állítja (ha eltérnek)."""
+
+    try:
+        before = path.read_text(encoding="utf-8", errors="replace")
+        _write_ini(path, path, values)
+
+        if path.read_text(encoding="utf-8", errors="replace") != before:
+            logger.info("A cnc-ddraw beállítása frissítve: %s", path)
+    except OSError as error:
+        logger.warning("A ddraw.ini nem frissíthető (%s): %s", path, error)
+
+
 def install_into(game_dir: Path, settings: dict) -> None:
     """A cnc-ddraw fájljait a játék mappájába másolja (a gyorsítótárból, szükség esetén letöltve)."""
 
@@ -193,6 +214,8 @@ def wanted(game: dict) -> bool:
 
 def _ensure_in(folder: Path, settings: dict) -> None:
     if (folder / "ddraw.dll").is_file() and (folder / "ddraw.ini").is_file():
+        # A beállítás változhatott (pl. gamescope be/ki): a ddraw.ini igazítása.
+        _update_ini(folder / "ddraw.ini", ini_values(settings))
         return
 
     # Írható réteg nélkül felcsatolt lemezen a mappa csak olvasható.

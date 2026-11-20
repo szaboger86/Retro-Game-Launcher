@@ -1248,10 +1248,10 @@ def _popen_with_game_log(game, command, cwd=None, env=None):
         if log_filter is not None:
             log_filter.stdin.close()
 
-    _watch_for_stuck_midi(process.pid)
+    _watch_for_stuck_midi(process.pid, game)
 
 
-def _watch_for_stuck_midi(pid: int) -> None:
+def _watch_for_stuck_midi(pid: int, game: dict | None = None) -> None:
     """
     A játék kilépése után elengedi a beragadt MIDI-hangokat (apps/core/midi_reset.py),
     ha fut a FluidSynth. Külön munkamenetben fut, így a launcher bezárása után is.
@@ -1262,7 +1262,11 @@ def _watch_for_stuck_midi(pid: int) -> None:
 
     try:
         subprocess.Popen(
-            [sys.executable, "-I", str(MIDI_RESET_SCRIPT), "--wait-pid", str(pid)],
+            [
+                sys.executable, "-I", str(MIDI_RESET_SCRIPT), "--wait-pid", str(pid),
+                # Wine-os játéknál a prefix új programjait is figyeli (pl. menüből indított demó).
+                *(["--prefix", str(wine_prefix_path(game))] if game and game.get("type") == "wine" else []),
+            ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

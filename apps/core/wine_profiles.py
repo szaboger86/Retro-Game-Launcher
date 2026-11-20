@@ -108,8 +108,10 @@ PROFILES: dict[str, dict] = {
             "windows_version": "win10",
             "resolution": "800x600",
             "fullscreen": True,
-            "gamescope": True,
-            # KDE Waylanden a gamescope -f nem érvényesül (csak Super+F után).
+            # Gamescope nélkül (2026-11-20, a user kérésére): a DirectDraw-os demók
+            # (cnc_ddraw_paths) így valódi teljes képernyőn futnak; gamescope-on belül a
+            # felbontásváltás miatt a sarokba kerültek (Time Commando).
+            "gamescope": False,
             "kwin_fullscreen": True,
             "arch": "win32",
             # A nfo szerint kompatibilitási mód nélkül van hang és MIDI is,
