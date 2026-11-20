@@ -529,12 +529,11 @@ def apply_settings(gain: float | None = None, soundfont: str | Path | None = Non
 
         CONFIG_HOME.mkdir(parents=True, exist_ok=True)
         USER_CONFIG.write_text(text, encoding="utf-8")
-        logger.info(
-            "MIDI-beállítás: %s%s (%s)",
-            f"-g {format_gain(gain)} " if gain is not None else "",
-            f"hangkészlet: {soundfont}" if soundfont is not None else "",
-            USER_CONFIG,
-        )
+        changes = [
+            *([f"hangerő -g {format_gain(gain)}"] if gain is not None else []),
+            *([f"hangkészlet: {soundfont}"] if soundfont is not None else []),
+        ]
+        logger.info("MIDI-beállítás: %s (%s)", ", ".join(changes), USER_CONFIG)
 
         if service_active():
             result = _systemctl("restart", SERVICE)
