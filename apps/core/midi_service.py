@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -30,6 +31,29 @@ LOG_FILE = APP_DATA_DIR / "fluidsynth.log"
 # -z a puffer mérete: 512-nél szaggatott, 1024-nél hibátlan volt (Lenovo LOQ, PipeWire).
 AUDIO_BUFFER = 1024
 
+# -g a hangerő (erősítés). A FluidSynth alapértéke 0.2, amivel a régi játékok MIDI-zenéje
+# alig hallható (2026-11-20, DCCD002); 1.0 körül még nem torzít.
+DEFAULT_GAIN = 1.0
+MIN_GAIN = 0.1
+MAX_GAIN = 2.0
+
+
+def format_gain(gain: float) -> str:
+    return f"{gain:.1f}"
+
+
+def configured_gain() -> float:
+    """A Beállításokban választott MIDI-hangerő."""
+
+    from apps.core.app_settings import load_settings
+
+    try:
+        gain = float(load_settings().get("midi_gain", DEFAULT_GAIN))
+    except (TypeError, ValueError):
+        gain = DEFAULT_GAIN
+
+    return min(MAX_GAIN, max(MIN_GAIN, gain))
+
 
 # A Debian fluidsynth csomagja felhasználói szolgáltatást is hoz (fluidsynth.service),
 # ami bejelentkezéskor indul. Az alapbeállítása (/etc/default/fluidsynth) nem ad meg
@@ -47,12 +71,14 @@ STATUS_SILENT = "silent"    # fut, de nincs hangkimenete (nem szól)
 STATUS_STOPPED = "stopped"  # nem fut
 STATUS_UNKNOWN = "unknown"  # fut, de a hangkimenet nem ellenőrizhető (nincs pactl)
 
-_USER_CONFIG_TEXT = f"""# FluidSynth felhasználói beállítás (a /etc/default/fluidsynth felülírása),
+def _user_config_text(gain: float) -> str:
+    return f"""# FluidSynth felhasználói beállítás (a /etc/default/fluidsynth felülírása),
 # a Retro Game Launcher írta. A Debian alapbeállítása hangkimenet nélkül indul
 # (ALSA "default"), azt a PipeWire foglalja, ezért nem szól. Ezek a launcher
 # tesztelt értékei: PulseAudio/PipeWire kimenet, ALSA-szekvenszer bemenet
-# (Wine MIDI), {AUDIO_BUFFER}-es puffer (512-nél szaggatott), reverb és chorus kikapcsolva.
-OTHER_OPTS='-a pulseaudio -m alsa_seq -r 48000 -z {AUDIO_BUFFER} -c 4 -R 0 -C 0'
+# (Wine MIDI), {AUDIO_BUFFER}-es puffer (512-nél szaggatott), reverb és chorus kikapcsolva,
+# hangerő (-g) a Beállítások > Hang > MIDI szerint.
+OTHER_OPTS='-a pulseaudio -m alsa_seq -r 48000 -z {AUDIO_BUFFER} -c 4 -R 0 -C 0 -g {format_gain(gain)}'
 """
 
 _DROPIN_TEXT = """# A Retro Game Launcher írta: a FluidSynth csak a PipeWire hangszervere után
@@ -91,7 +117,8 @@ def start() -> bool:
             [
                 "fluidsynth", "-a", "pulseaudio", "-m", "alsa_seq",
                 "-r", "44100", "-z", str(AUDIO_BUFFER), "-c", "4",
-                "-R", "0", "-C", "0", "-s", "-i", str(SOUNDFONT),
+                "-R", "0", "-C", "0", "-g", format_gain(configured_gain()),
+                "-s", "-i", str(SOUNDFONT),
             ],
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -228,12 +255,14 @@ def repair() -> str:
     if service_active():
         CONFIG_HOME.mkdir(parents=True, exist_ok=True)
 
-        if USER_CONFIG.is_file() and USER_CONFIG.read_text(encoding="utf-8", errors="replace") != _USER_CONFIG_TEXT:
+        text = _user_config_text(configured_gain())
+
+        if USER_CONFIG.is_file() and USER_CONFIG.read_text(encoding="utf-8", errors="replace") != text:
             backup = USER_CONFIG.with_name(USER_CONFIG.name + ".bak")
             shutil.copy2(USER_CONFIG, backup)
             logger.info("A korábbi FluidSynth-beállítás mentve: %s", backup)
 
-        USER_CONFIG.write_text(_USER_CONFIG_TEXT, encoding="utf-8")
+        USER_CONFIG.write_text(text, encoding="utf-8")
         if not _has_ordering_dropin():
             SERVICE_DROPIN.parent.mkdir(parents=True, exist_ok=True)
             SERVICE_DROPIN.write_text(_DROPIN_TEXT, encoding="utf-8")
@@ -263,3 +292,103 @@ def repair() -> str:
         raise RuntimeError(f"A FluidSynth hangkimenettel nem indult el. Részletek: {LOG_FILE}")
 
     return "A FluidSynth újraindult hangkimenettel, most már szól."
+
+
+_GAIN_OPTION = re.compile(r"(?<!\S)-g\s+[0-9.]+")
+
+
+def _with_gain(config_text: str, gain: float) -> str:
+    """Az OTHER_OPTS sorban beállítja (vagy hozzáadja) a -g értéket, a többit nem bántja."""
+
+    lines = config_text.splitlines()
+    value = f"-g {format_gain(gain)}"
+
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+
+        if not stripped.startswith("OTHER_OPTS="):
+            continue
+
+        key, _, options = line.partition("=")
+        quote = options[:1] if options[:1] in ("'", '"') else ""
+        inner = options[1:-1] if quote and options.endswith(quote) else options
+
+        if _GAIN_OPTION.search(inner):
+            inner = _GAIN_OPTION.sub(value, inner)
+        else:
+            inner = f"{inner} {value}".strip()
+
+        lines[index] = f"{key}={quote}{inner}{quote}"
+        return "\n".join(lines) + "\n"
+
+    return "\n".join([*lines, f"OTHER_OPTS='{value}'"]) + "\n"
+
+
+# A FluidSynth saját alapértéke, ha nincs -g kapcsoló.
+FLUIDSYNTH_DEFAULT_GAIN = 0.2
+
+
+def active_gain() -> float:
+    """
+    A ténylegesen érvényes hangerő: a rendszer szolgáltatásánál a ~/.config/fluidsynth
+    -g értéke (ha nincs, a FluidSynth alapértéke, 0.2), különben a launcher beállítása.
+    """
+
+    if service_active() or USER_CONFIG.is_file():
+        try:
+            text = USER_CONFIG.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return FLUIDSYNTH_DEFAULT_GAIN
+
+        for line in text.splitlines():
+            if line.strip().startswith("OTHER_OPTS="):
+                match = _GAIN_OPTION.search(line)
+
+                if match:
+                    try:
+                        return float(match.group(0).split()[-1])
+                    except ValueError:
+                        break
+
+        return FLUIDSYNTH_DEFAULT_GAIN
+
+    return configured_gain()
+
+
+def apply_gain(gain: float) -> None:
+    """
+    A MIDI-hangerő érvényesítése (a Beállítások OK gombjára). A rendszer
+    szolgáltatásánál a ~/.config/fluidsynth -g értékét írja át, és újraindítja;
+    a launcher saját példányát az új értékkel indítja újra. Hiba esetén RuntimeError.
+    """
+
+    gain = min(MAX_GAIN, max(MIN_GAIN, float(gain)))
+    uses_service = service_active() or USER_CONFIG.is_file()
+
+    if uses_service:
+        if USER_CONFIG.is_file():
+            current = USER_CONFIG.read_text(encoding="utf-8", errors="replace")
+            text = _with_gain(current, gain)
+        else:
+            text = _user_config_text(gain)
+
+        CONFIG_HOME.mkdir(parents=True, exist_ok=True)
+        USER_CONFIG.write_text(text, encoding="utf-8")
+        logger.info("MIDI-hangerő: -g %s (%s)", format_gain(gain), USER_CONFIG)
+
+        if service_active():
+            result = _systemctl("restart", SERVICE)
+
+            if result is None or result.returncode != 0:
+                detail = (result.stderr.strip() if result is not None else "") or "systemctl nem érhető el"
+                raise RuntimeError(f"A FluidSynth-szolgáltatás újraindítása nem sikerült: {detail}")
+
+        return
+
+    if is_running():
+        stop()
+
+        if not start():
+            raise RuntimeError(f"A FluidSynth nem indult újra. Részletek: {LOG_FILE}")
+
+    logger.info("MIDI-hangerő: -g %s (a launcher saját FluidSynth-e)", format_gain(gain))

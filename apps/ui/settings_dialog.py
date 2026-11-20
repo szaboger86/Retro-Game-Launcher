@@ -1,10 +1,13 @@
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QLocale, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
+    QDoubleSpinBox,
     QDialogButtonBox,
     QFormLayout,
     QGroupBox,
@@ -14,6 +17,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QRadioButton,
+    QSlider,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -22,12 +26,15 @@ from PySide6.QtWidgets import (
 from apps.core import midi_service
 from apps.ui.midi_repair import SILENT_TEXT, repair_with_dialog
 from apps.core.game_store import APP_DATA_DIR
-from apps.core.logger import CLEANUP_LABELS, CLEANUP_MODES
+from apps.core.logger import CLEANUP_LABELS, CLEANUP_MODES, LOG_AREAS, apply_log_settings, get_logger
 from apps.core.wine_settings import WINE_PREFIXES_DIR
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
 from apps.ui.theme import THEME_DARK, THEME_LIGHT
 from apps.core.system_packages import install_packages_in_terminal
 from apps.ui.wine_prefix_page import WinePrefixPage
+
+
+logger = get_logger(__name__)
 
 
 class SettingsDialog(QDialog):
@@ -56,6 +63,7 @@ class SettingsDialog(QDialog):
         self._add_category("Hang", self._build_sound_page())
         self.wine_page = WinePrefixPage()
         self._add_category("Wine", self.wine_page)
+        self._add_category("Naplózás", self._build_logging_page())
 
         self.category_list.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.category_list.setCurrentRow(1)
@@ -160,7 +168,46 @@ class SettingsDialog(QDialog):
         note.setWordWrap(True)
         box_layout.addWidget(note)
 
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(box)
+        layout.addStretch()
+
+        return page
+
+    def _build_logging_page(self) -> QWidget:
         # A launcher saját naplója; a játékok naplói a játék Tulajdonságok > Naplók fülén.
+        self.log_debug_check = QCheckBox("Hibakeresés mód (minden részlet a naplóba kerül)")
+        self.log_debug_check.setChecked(bool(self._settings.get("log_debug")))
+
+        level_note = QLabel(
+            "Kikapcsolva csak az alap naplózás megy: a fontos események (indítás, telepítés), "
+            "a figyelmeztetések és a hibák. Hibakereséshez kapcsold be, utána érdemes "
+            "visszakapcsolni, hogy a napló ne teljen meg felesleges sorokkal."
+        )
+        level_note.setWordWrap(True)
+
+        level_box = QGroupBox("Részletesség")
+        level_layout = QVBoxLayout(level_box)
+        level_layout.addWidget(self.log_debug_check)
+        level_layout.addWidget(level_note)
+
+        disabled = set(self._settings.get("log_areas_off") or [])
+        self.log_area_checks: dict[str, QCheckBox] = {}
+
+        area_box = QGroupBox("Funkciók naplózása")
+        area_layout = QVBoxLayout(area_box)
+
+        for key, (label, _prefixes) in LOG_AREAS.items():
+            check = QCheckBox(label)
+            check.setChecked(key not in disabled)
+            self.log_area_checks[key] = check
+            area_layout.addWidget(check)
+
+        area_note = QLabel("A kikapcsolt funkciók hibái és figyelmeztetései így is a naplóba kerülnek.")
+        area_note.setWordWrap(True)
+        area_layout.addWidget(area_note)
+
         self.log_cleanup_combo = QComboBox()
 
         for mode in CLEANUP_MODES:
@@ -170,9 +217,9 @@ class SettingsDialog(QDialog):
             max(0, self.log_cleanup_combo.findData(self._settings.get("log_cleanup")))
         )
 
-        log_box = QGroupBox("A launcher naplója")
+        log_box = QGroupBox("Napló törlése")
         log_form = QFormLayout(log_box)
-        log_form.addRow("Napló törlése:", self.log_cleanup_combo)
+        log_form.addRow("Törlés:", self.log_cleanup_combo)
         log_note = QLabel(
             "A napló a program indításakor törlődik, ha a választott időköz letelt. "
             "Kézzel a Súgó > Napló megnyitása ablakban törölhető. "
@@ -183,7 +230,8 @@ class SettingsDialog(QDialog):
 
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(box)
+        layout.addWidget(level_box)
+        layout.addWidget(area_box)
         layout.addWidget(log_box)
         layout.addStretch()
 
@@ -211,9 +259,37 @@ class SettingsDialog(QDialog):
         )
         hint.setWordWrap(True)
 
+        # Hangerő (FluidSynth -g): csúszka és beírható érték, OK-ra érvényesül.
+        self._initial_gain = min(midi_service.MAX_GAIN, max(midi_service.MIN_GAIN, midi_service.active_gain()))
+        self.midi_gain_slider = QSlider(Qt.Orientation.Horizontal)
+        self.midi_gain_slider.setRange(int(midi_service.MIN_GAIN * 10), int(midi_service.MAX_GAIN * 10))
+        self.midi_gain_slider.setValue(round(self._initial_gain * 10))
+        self.midi_gain_spin = QDoubleSpinBox()
+        self.midi_gain_spin.setRange(midi_service.MIN_GAIN, midi_service.MAX_GAIN)
+        self.midi_gain_spin.setSingleStep(0.1)
+        self.midi_gain_spin.setDecimals(1)
+        self.midi_gain_spin.setValue(self._initial_gain)
+        self.midi_gain_slider.valueChanged.connect(lambda value: self.midi_gain_spin.setValue(value / 10))
+        self.midi_gain_spin.valueChanged.connect(lambda value: self.midi_gain_slider.setValue(round(value * 10)))
+
+        gain_row = QHBoxLayout()
+        gain_row.addWidget(QLabel("Hangerő:"))
+        gain_row.addWidget(self.midi_gain_slider, 1)
+        gain_row.addWidget(self.midi_gain_spin)
+        recommended = QLocale().toString(midi_service.DEFAULT_GAIN, "f", 1)
+        gain_row.addWidget(QLabel(f"(ajánlott: {recommended})"))
+
+        gain_note = QLabel(
+            f"Az OK gombra érvényesül (a szolgáltatás újraindul). {recommended} fölött a "
+            "hangosabb részeknél torzulhat."
+        )
+        gain_note.setWordWrap(True)
+
         midi_box = QGroupBox("MIDI")
         midi_layout = QVBoxLayout(midi_box)
         midi_layout.addWidget(self.midi_status_label)
+        midi_layout.addLayout(gain_row)
+        midi_layout.addWidget(gain_note)
         midi_layout.addWidget(self.midi_install_button)
         midi_layout.addWidget(self.midi_repair_button)
         midi_layout.addWidget(self.midi_start_button)
@@ -301,9 +377,32 @@ class SettingsDialog(QDialog):
         self._settings["view_mode"] = VIEW_LIST if self.list_radio.isChecked() else VIEW_GRID
         self._settings["theme"] = THEME_LIGHT if self.light_radio.isChecked() else THEME_DARK
         self._settings["log_cleanup"] = self.log_cleanup_combo.currentData()
+        self._settings["log_debug"] = self.log_debug_check.isChecked()
+        self._settings["log_areas_off"] = [
+            key for key, check in self.log_area_checks.items() if not check.isChecked()
+        ]
 
         # A napló törlésekor (a logger) a log_cleared_at időközben változhatott.
         current = load_settings()
         self._settings["log_cleared_at"] = current.get("log_cleared_at")
+        gain = round(self.midi_gain_spin.value(), 1)
+        self._settings["midi_gain"] = gain
         save_settings(self._settings)
+        apply_log_settings(self._settings)
+
+        # A MIDI-hangerő csendben érvényesül; csak hiba esetén jön üzenet.
+        # A ténylegesen érvényes értékkel hasonlít: a Debian-szolgáltatás -g nélkül 0.2-n szól,
+        # akkor is, ha a csúszka (a launcher alapértéke) 1.0-t mutat.
+        if midi_service.is_installed() and gain != round(midi_service.active_gain(), 1):
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+
+            try:
+                midi_service.apply_gain(gain)
+            except (RuntimeError, OSError) as error:
+                QApplication.restoreOverrideCursor()
+                logger.warning("A MIDI-hangerő beállítása nem sikerült: %s", error)
+                QMessageBox.warning(self, "MIDI-hangerő", f"A hangerő beállítása nem sikerült:\n\n{error}")
+            else:
+                QApplication.restoreOverrideCursor()
+
         self.accept()
