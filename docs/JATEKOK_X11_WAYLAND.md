@@ -24,3 +24,9 @@ Jelölés: ✅ jó · ⚠️ megy, de hibával · ❌ nem megy · – nem prób�
   (pl. a DCCD002 menüje és demói) skálázó nélkül is teljes képernyősek.
 - A KDE-ablakszabály X11-en árthat: a kis indítóablakokat is teljes képernyőre
   nyújtja (a tartalmuk a sarokban marad).
+- **Wine virtuális asztal** (a „Teljes képernyő” beállítás nélkül, `explorer /desktop`):
+  X11-en sem jó (2026-11-20, DCCD002): a menü kétszer, egymásra csúszva jelent meg.
+- **X11-en a felbontásváltás után** a kilépéskor a kijelző felbontása nem mindig áll
+  vissza, és a Plasma-asztal felső része fekete marad. Helyreállítás: `xrandr --auto`
+  (szükség esetén `plasmashell --replace`). Ötlet: a launcher X11-en a játék kilépése
+  után maga állítsa vissza a felbontást.
