@@ -11,8 +11,8 @@ Jelölés: ✅ jó · ⚠️ megy, de hibával · ❌ nem megy · – nem prób�
 | Crysis | ✅ | – | Wayland | DXVK, natív felbontás |
 | Worms 2 (+ Worms2 Plus) | ✅ | ⚠️ | Wayland | X11-en a frontend.exe ablaka a bal felső sarokba kerül |
 | Red Alert | ✅ | – | Wayland | cnc-ddraw + KDE-ablakszabály (teljes képernyő) |
-| DCCD002 (menü) | ✅ | ✅ | X11 | Waylanden gamescope kell (nélküle kis, hibás ablak); X11-en gamescope nélkül is jó |
-| DCCD002 – Time Commando demó | ⚠️ | ✅ | X11 | Waylanden gamescope-ban a bal felső sarokba kerül (cnc-ddraw-val is) |
+| DCCD002 (menü) | ✅ | ⚠️ | Wayland | Waylanden gamescope nélkül, cnc-ddraw + KDE-ablakszabály; X11-en a felbontásváltás után elromlott az asztal, virtuális asztallal hibás |
+| DCCD002 – Time Commando demó | ✅? | ✅ | Wayland? | gamescope-ban a sarokba kerül; gamescope nélkül (cnc-ddraw + KDE-szabály) ellenőrizendő |
 | DCCD002 – Lords of the Realms 2 demó | ✅ | – | – | írható lemez (átfedés) + cnc-ddraw kell |
 | Need for Speed Underground 2 | ❌ | – | – | a telepítő fekete, a gombjai nem működnek (vizsgálandó) |
 

@@ -108,11 +108,11 @@ PROFILES: dict[str, dict] = {
             "windows_version": "win10",
             "resolution": "800x600",
             "fullscreen": True,
-            # Csak Waylanden gamescope (2026-11-20): X11-en a Wine maga vált felbontást, így a
-            # menü és a demók (a Time Commando is) gamescope nélkül teljes képernyősek;
-            # Waylanden gamescope nélkül a menü kis ablakban, hibásan rajzolódik.
-            "gamescope": "wayland",
-            # KDE Waylanden a gamescope -f nem érvényesül (csak Super+F után).
+            # A user tesztje szerint (2026-11-20) Waylanden ez a legjobb: gamescope nélkül,
+            # cnc-ddraw a lemez gyökerében (DCCD002.exe mellett) és a demók mappáiban, a
+            # dccd002.exe ablaka KDE-ablakszabállyal teljes képernyős. X11-en eddig rosszabb.
+            "gamescope": False,
+            "cnc_ddraw": True,
             "kwin_fullscreen": True,
             "arch": "win32",
             # A nfo szerint kompatibilitási mód nélkül van hang és MIDI is,
