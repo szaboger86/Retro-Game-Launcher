@@ -381,38 +381,47 @@ def open_add_game_dialog(window):
                     "hiányozhatnak. A részletek a naplóban (Súgó > Napló megnyitása) vannak.",
                 )
 
-    if is_installer or game_data.get("disc_executable"):
-        # Telepítős játéknál és lemezes játéknál (ahol az indítófájl a felcsatolt
-        # lemezen van) elsőre csak a listába kerül; az ikonok később a
-        # Tulajdonságok ablakban kapcsolhatók be.
-        create_menu_icon = create_desktop_icon = False
-    else:
-        create_menu_icon = wizard.should_create_menu_icon()
-        create_desktop_icon = wizard.should_create_desktop_icon()
+    create_menu_icon = wizard.should_create_menu_icon()
+    create_desktop_icon = wizard.should_create_desktop_icon()
+
+    # Telepítős játéknál csak akkor, ha a telepítés után megvan a játék indítófájlja
+    # (különben még az ISO / a telepítő az, és a parancsikon azt indítaná).
+    if is_installer:
+        executable = str(game_data.get("executable_path", "") or "")
+
+        if not executable or executable.lower().endswith(".iso") or not Path(executable).exists():
+            if create_menu_icon or create_desktop_icon:
+                logger.info("A parancsikonok kimaradtak: a telepített játék indítófájlja még nincs meg.")
+                QMessageBox.information(
+                    window,
+                    "Parancsikonok",
+                    "A parancsikonok most nem készültek el, mert a játék indítófájlja még "
+                    "nincs kiválasztva. A Tulajdonságok ablakban később bekapcsolhatók.",
+                )
+
+            create_menu_icon = create_desktop_icon = False
 
     if create_menu_icon:
-        desktop_path = create_menu_desktop_launcher(
-            name=game_data["name"],
-            executable_path=game_data["executable_path"],
-            icon_path=effective_icon(game_data),
-            launcher_type=game_data["type"],
-            wine_settings=game_data.get("wine_settings"),
-            demo=is_demo(game_data),
+        desktop_path = _create_shortcut_safely(
+            window, create_menu_desktop_launcher, game_data, "Menü parancsikon létrehozása sikertelen",
         )
 
-        game_data["desktop_path"] = str(desktop_path)
+        if desktop_path is not None:
+            game_data["desktop_path"] = str(desktop_path)
 
     if create_desktop_icon:
-        desktop_icon_path = create_desktop_icon_launcher(
-            name=game_data["name"],
-            executable_path=game_data["executable_path"],
-            icon_path=effective_icon(game_data),
-            launcher_type=game_data["type"],
-            wine_settings=game_data.get("wine_settings"),
-            demo=is_demo(game_data),
+        desktop_icon_path = _create_shortcut_safely(
+            window, create_desktop_icon_launcher, game_data, "Asztali parancsikon létrehozása sikertelen",
         )
 
-        game_data["desktop_icon_path"] = str(desktop_icon_path)
+        if desktop_icon_path is not None:
+            game_data["desktop_icon_path"] = str(desktop_icon_path)
+
+    if create_menu_icon or create_desktop_icon:
+        subprocess.run(
+            ["update-desktop-database", str(Path.home() / ".local/share/applications")],
+            check=False,
+        )
 
     games.append(game_data)
     save_games(games)
