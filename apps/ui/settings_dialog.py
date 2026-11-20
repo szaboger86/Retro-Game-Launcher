@@ -397,7 +397,16 @@ class SettingsDialog(QDialog):
         except OSError:
             size = "?"
 
-        self.midi_soundfont_combo.addItem(f"{path.stem} ({size})", str(path))
+        label = f"{path.stem} ({size})"
+        base = midi_service.addon_base(path)
+
+        if base is not None:
+            label += f" – kiegészítő, a {base.stem}-mel együtt"
+        elif path.stem.lower() in midi_service.ADDON_SOUNDFONTS:
+            # Alapkészlet nélkül nem szól: nem kínáljuk fel.
+            return
+
+        self.midi_soundfont_combo.addItem(label, str(path))
         self.midi_soundfont_combo.setItemData(
             self.midi_soundfont_combo.count() - 1, str(path), Qt.ItemDataRole.ToolTipRole
         )

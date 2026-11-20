@@ -118,7 +118,7 @@ def start() -> bool:
                 "fluidsynth", "-a", "pulseaudio", "-m", "alsa_seq",
                 "-r", "44100", "-z", str(AUDIO_BUFFER), "-c", "4",
                 "-R", "0", "-C", "0", "-g", format_gain(configured_gain()),
-                "-s", "-i", str(configured_soundfont()),
+                "-s", "-i", *(str(path) for path in soundfont_files(configured_soundfont())),
             ],
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -364,6 +364,38 @@ SOUNDFONT_DIRS = (
 )
 SOUNDFONT_SUFFIXES = {".sf2", ".sf3"}
 
+# Kiegészítő hangkészletek: önmagukban nincs bennük alap hangszer (a FluidSynth
+# "No preset found"-ot ír, és nem szól), az alapkészlettel együtt kell betölteni.
+# A Debian fluid-soundfont-gs csomagja csak a GS-bővítés (3 MB) a FluidR3_GM-hez.
+ADDON_SOUNDFONTS = {"fluidr3_gs": "FluidR3_GM"}
+
+
+def addon_base(path: Path) -> Path | None:
+    """A kiegészítő hangkészlet alapkészlete (ugyanabban a mappában), ha van."""
+
+    base = ADDON_SOUNDFONTS.get(path.stem.lower())
+
+    if base is None:
+        return None
+
+    for suffix in (".sf2", ".sf3"):
+        candidate = path.with_name(base + suffix)
+
+        if candidate.is_file():
+            return candidate
+
+    return None
+
+
+def soundfont_files(path: Path) -> list[Path]:
+    """
+    A betöltendő fájlok sorrendben: kiegészítőnél előbb az alapkészlet. A FluidSynth-ben
+    a később betöltött készlet élvez elsőbbséget, így a kiegészítő hangszerei szólnak.
+    """
+
+    base = addon_base(path)
+    return [base, path] if base is not None else [path]
+
 
 def available_soundfonts() -> list[Path]:
     """A telepített hangkészletek (a hivatkozások, pl. default-GM, egyszer szerepelnek)."""
@@ -483,7 +515,11 @@ def apply_settings(gain: float | None = None, soundfont: str | Path | None = Non
             text = _with_gain(text, gain)
 
         if soundfont is not None:
-            text = _with_option(text, "SOUND_FONT", str(_service_safe_path(Path(soundfont))))
+            # Több fájl (kiegészítő + alapkészlet) szóközzel; a szolgáltatás $SOUND_FONT-ja
+            # szavakra bontja, ezért a fájlnevekben nem lehet szóköz (_service_safe_path).
+            files = [str(_service_safe_path(path)) for path in soundfont_files(Path(soundfont))]
+            value = files[0] if len(files) == 1 else '"' + " ".join(files) + '"'
+            text = _with_option(text, "SOUND_FONT", value)
 
         CONFIG_HOME.mkdir(parents=True, exist_ok=True)
         USER_CONFIG.write_text(text, encoding="utf-8")
