@@ -116,6 +116,15 @@ def main():
     # Qt alkalmazáspéldány létrehozása.
     app = QApplication(sys.argv)
 
+    # Egyszerre csak egy főablak (különben a két példány felülírná egymás játéklistáját).
+    from apps.single_instance import InstanceServer, notify_running_instance
+
+    if notify_running_instance():
+        logger.info("A launcher már fut: a meglévő ablak kerül előtérbe.")
+        return 0
+
+    instance_server = InstanceServer(app)
+
     # A .desktop fájl nevével egyezik, így a (Wayland-es) ablakkeret és a tálca megtalálja az ikont.
     QGuiApplication.setDesktopFileName(APP_ID)
 
@@ -142,6 +151,7 @@ def main():
 
     # Főablak létrehozása.
     window = MainWindow()
+    instance_server.set_window(window)
 
     # Főablak megjelenítése.
     window.show()

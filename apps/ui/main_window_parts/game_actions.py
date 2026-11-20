@@ -102,6 +102,46 @@ logger = get_logger(__name__)
 LOG_FILTER_SCRIPT = Path(_log_filter_module.__file__).resolve()
 MIDI_RESET_SCRIPT = Path(_midi_reset_module.__file__).resolve()
 
+def _discard_cancelled_add(game_data, prefix_existed: bool) -> None:
+    """
+    A felvételkor megszakított Wine-előkészítés / telepítés után a játék nem kerül a
+    listába, és minden maradványa törlődik: a most létrehozott prefix, a felcsatolt
+    lemez, a lemezváltozások és a telepítési napló (a korábban is létező prefix marad).
+    """
+
+    name = display_name(game_data)
+    logger.info("Megszakított felvétel, a maradványok törlése: %s", name)
+
+    try:
+        subprocess.run(["wineserver", "-k"], env=wine_env_for_game(game_data),
+                       check=False, capture_output=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+    kill_orphaned_prefix_processes(game_data)
+
+    for mount_dir in all_disc_mount_points(game_slug(game_data), len(game_discs(game_data))):
+        unmount_iso(mount_dir)
+
+    leftovers = [disc_changes_dir(game_slug(game_data))]
+
+    if not prefix_existed:
+        leftovers.insert(0, wine_prefix_path(game_data))
+
+    for folder in leftovers:
+        try:
+            if folder.is_dir() and not os.path.ismount(folder):
+                shutil.rmtree(folder)
+                logger.info("Törölve: %s", folder)
+        except OSError as error:
+            logger.warning("A maradvány törlése nem sikerült (%s): %s", folder, error)
+
+    try:
+        delete_game_logs(game_data)
+    except OSError as error:
+        logger.warning("A telepítési napló törlése nem sikerült: %s", error)
+
+
 def run_wine_installer_and_find_game(window, game_data, installer_path):
     """
     A háttérszálas párbeszédablakban előkészíti a prefixet és lefuttatja a
@@ -137,7 +177,7 @@ def run_wine_installer_and_find_game(window, game_data, installer_path):
         )
 
     if dialog.was_cancelled:
-        return
+        return "cancelled"
 
     candidates = find_game_candidates(
         prefix, dialog.files_before, installer_path, game_data.get("wine_settings")
@@ -354,13 +394,20 @@ def open_add_game_dialog(window):
             return
 
         installer_path = game_data["executable_path"] if is_installer else None
+        prefix_existed = (wine_prefix_path(game_data) / "system.reg").exists()
 
         # Mindkét esetben háttérszálon fut, hogy a felület ne fagyjon le.
         if installer_path:
-            run_wine_installer_and_find_game(window, game_data, installer_path)
+            if run_wine_installer_and_find_game(window, game_data, installer_path) == "cancelled":
+                _discard_cancelled_add(game_data, prefix_existed)
+                return
         else:
             prepare_dialog = WineInstallDialog(game_data, None, window)
             prepare_dialog.exec()
+
+            if prepare_dialog.was_cancelled:
+                _discard_cancelled_add(game_data, prefix_existed)
+                return
 
             if prepare_dialog.fatal:
                 QMessageBox.critical(
