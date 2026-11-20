@@ -61,6 +61,41 @@ A teljes képernyő alapértelmezett bekapcsolásához a DOSBox konfigurációj�
 - Az Esync/Fsync kikapcsolása (Tulajdonságok, Wine fül) egyes játékoknál kritikus.
 - A játék mappáját a *Tulajdonságok* ablak **Mappa tallózása** gombja nyitja meg.
 """,
+    "boritok-hozzaadasa": """# Borítóképek hozzáadása
+
+A játékok képe (borító / ikon) a rácsnézetben, a listában és a parancsikonokon jelenik meg.
+Ha egy játéknak nincs képe, színes monogram látszik helyette.
+
+## Melyik kép jelenik meg?
+
+1. A játék saját képe (*Tulajdonságok > Ikon > Ikontallózó...*), ha a fájl megvan.
+2. A programmal szállított borító: a Wine-profilban megadott kép, vagy a program
+   `cover/<Játék neve>/` mappájának képe (vagy az `icons/<Játék neve>.png`).
+
+A név összevetésekor a kis- és nagybetű, a szóköz és az írásjelek nem számítanak
+(a *Duke Nukem 3D* játékhoz jó a `cover/Duke Nukem 3D/` és a `cover/dukenukem3d/` is).
+Ha a mappában több kép van, az élvez elsőbbséget, amelynek a nevében benne van a
+`cover` szó. A demó a teljes verzió képét kapja.
+
+Támogatott formátumok: PNG, JPG, SVG, ICO, BMP, WEBP.
+
+## Saját kép egy játékhoz
+
+*Tulajdonságok > Ikon > Ikontallózó...*, majd **Tallózás más helyről...**, és válaszd ki
+a képet. A fejlesztői példányban (a forráskódból futtatva) a launcher a képet magától
+bemásolja a program `cover/<Játék neve>/` mappájába, így a következő csomagba is bekerül.
+
+## Borító, ami a programmal együtt települ
+
+Így egy üres játéklistával telepített programban is megvan az ismert játékok képe:
+
+1. Tedd a képet a forráskód `cover/<Játék neve>/` mappájába (vagy használd a fenti
+   tallózást a fejlesztői példányban).
+2. Ha a játéknak van Wine-profilja, a profil `cover` kulcsával a kép a játék nevétől
+   függetlenül is hozzárendelhető (`apps/core/wine_profiles.py`).
+3. Commit, majd új csomag építése (`packaging/deb/build_deb.sh`): a `cover/` és az
+   `icons/` mappa bekerül a .deb-be.
+""",
     "csalasok": """# Csalások (cheats)
 
 Ide gyűjtheted a játékonkénti csalókódokat és tippeket, például így:
@@ -71,21 +106,53 @@ Ide gyűjtheted a játékonkénti csalókódokat és tippeket, például így:
 }
 
 
-def _seed_defaults() -> None:
-    HELP_DIR.mkdir(parents=True, exist_ok=True)
+# Mely kezdő témák kerültek már a súgóba (a felhasználó által törölt téma ne jöjjön vissza,
+# de a programmal később érkező új témák a meglévő súgóba is bekerüljenek).
+SEEDED_FILE = HELP_DIR / ".kezdo-temak"
 
-    for slug, text in DEFAULT_TOPICS.items():
-        (HELP_DIR / f"{slug}.md").write_text(text, encoding="utf-8")
+# A jelölőfájl előtti változatok ezeket a témákat hozták létre.
+_SEEDED_BEFORE_MARKER = ("a-program-hasznalata", "dosbox-teljes-kepernyo-es-kilepes", "wine-jatekok", "csalasok")
+
+
+def _read_seeded() -> set[str] | None:
+    try:
+        return {line.strip() for line in SEEDED_FILE.read_text(encoding="utf-8").splitlines() if line.strip()}
+    except OSError:
+        return None
 
 
 def ensure_help_dir() -> None:
-    """Első induláskor létrehozza a kezdő témákat (a könyvtár meglétekor nem nyúl semmihez)."""
-
-    if HELP_DIR.exists():
-        return
+    """
+    Első induláskor létrehozza a kezdő témákat; később csak a programmal újonnan
+    érkező témákat adja hozzá (a felhasználó átírásaihoz és törléseihez nem nyúl).
+    """
 
     try:
-        _seed_defaults()
+        if HELP_DIR.exists():
+            seeded = _read_seeded()
+
+            if seeded is None:
+                seeded = set(_SEEDED_BEFORE_MARKER)
+        else:
+            seeded = set()
+
+        HELP_DIR.mkdir(parents=True, exist_ok=True)
+        added = False
+
+        for slug, text in DEFAULT_TOPICS.items():
+            if slug in seeded:
+                continue
+
+            path = HELP_DIR / f"{slug}.md"
+
+            if not path.exists():
+                path.write_text(text, encoding="utf-8")
+
+            seeded.add(slug)
+            added = True
+
+        if added or not SEEDED_FILE.exists():
+            SEEDED_FILE.write_text("\n".join(sorted(seeded)) + "\n", encoding="utf-8")
     except OSError as error:
         logger.warning("A súgó kezdő témái nem hozhatók létre: %s", error)
 
