@@ -174,22 +174,67 @@ def install_into(game_dir: Path, settings: dict) -> None:
     logger.info("cnc-ddraw a játék mappájába másolva: %s", game_dir)
 
 
-def ensure_for_game(game: dict, executable_path: str) -> None:
-    """Indítás előtt: ha a profil kéri, és a játék mappájában még nincs, bemásolja a cnc-ddraw-t."""
+def disc_paths(game: dict) -> list[str]:
+    """
+    A lemezen azok a mappák (a lemez gyökeréhez képest), ahová a profil szerint
+    cnc-ddraw kell, pl. egy demólemez egyes demóinál (a profil "cnc_ddraw_paths"
+    kulcsa; a "settings" mellett van, így a régebben felvett játékra is érvényes).
+    """
+
+    from apps.core.wine_profiles import PROFILES
+
+    profile_id = (game.get("wine_settings") or {}).get("profile") or ""
+    return [str(path) for path in (PROFILES.get(profile_id) or {}).get("cnc_ddraw_paths") or []]
+
+
+def wanted(game: dict) -> bool:
+    return enabled(game.get("wine_settings") or {}) or bool(disc_paths(game))
+
+
+def _ensure_in(folder: Path, settings: dict) -> None:
+    if (folder / "ddraw.dll").is_file() and (folder / "ddraw.ini").is_file():
+        return
+
+    # Írható réteg nélkül felcsatolt lemezen a mappa csak olvasható.
+    if not os.access(folder, os.W_OK):
+        logger.warning("A cnc-ddraw kimarad, a mappa nem írható: %s", folder)
+        return
+
+    install_into(folder, settings)
+
+
+def ensure_for_game(game: dict, executable_path: str, disc_root: Path | None = None) -> None:
+    """
+    Indítás előtt: ha a profil kéri, és még nincs ott, bemásolja a cnc-ddraw-t a játék
+    mappájába, illetve a lemez profilban megadott mappáiba (az írható rétegbe).
+    """
 
     settings = game.get("wine_settings") or {}
 
-    if not enabled(settings):
+    if enabled(settings):
+        _ensure_in(Path(executable_path).parent, settings)
+
+    if disc_root is None:
         return
 
-    game_dir = Path(executable_path).parent
+    for relative in disc_paths(game):
+        # A mappa kis-nagybetűtől függetlenül (a lemezen nagybetűs lehet).
+        folder = _resolve_folder(Path(disc_root), relative)
 
-    if (game_dir / "ddraw.dll").is_file() and (game_dir / "ddraw.ini").is_file():
-        return
+        if folder is None:
+            logger.warning("A cnc-ddraw mappája nincs a lemezen: %s", relative)
+            continue
 
-    # Lemezről (felcsatolt ISO-ról) induló játéknál a mappa csak olvasható.
-    if not os.access(game_dir, os.W_OK):
-        logger.warning("A cnc-ddraw kimarad, a játék mappája nem írható: %s", game_dir)
-        return
+        _ensure_in(folder, settings)
 
-    install_into(game_dir, settings)
+
+def _resolve_folder(root: Path, relative: str) -> Path | None:
+    current = root
+
+    for part in (part for part in relative.replace("\\", "/").split("/") if part):
+        try:
+            current = next(child for child in current.iterdir() if child.is_dir() and child.name.lower() == part.lower())
+        except (StopIteration, OSError):
+            return None
+
+    return current

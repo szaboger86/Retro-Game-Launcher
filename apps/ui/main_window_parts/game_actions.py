@@ -1270,6 +1270,8 @@ def launch_game(window, game, use_desktop_entry=True):
     if game_type == "wine" and not _ensure_wine_prefix(window, game):
         return
 
+    disc_root = None
+
     if game_type == "wine" and game.get("disc_executable"):
         # Játék CD: az indítófájl a lemezen van, ezért előbb fel kell csatolni. A mentett
         # útvonal a launcher mounts/ mappájára mutat, de az udisks a /media alá csatol:
@@ -1277,6 +1279,7 @@ def launch_game(window, game, use_desktop_entry=True):
         mount_dir = _mount_game_iso_if_needed(game)
 
         if mount_dir is not None:
+            disc_root = Path(mount_dir)
             on_disc = resolve_on_disc(Path(mount_dir), str(game["disc_executable"]))
 
             if on_disc is not None:
@@ -1315,7 +1318,7 @@ def launch_game(window, game, use_desktop_entry=True):
             apply_config_values(game)
 
             try:
-                cnc_ddraw.ensure_for_game(game, executable_path)
+                cnc_ddraw.ensure_for_game(game, executable_path, disc_root)
             except (cnc_ddraw.CncDdrawError, OSError) as error:
                 logger.warning("A cnc-ddraw előkészítése nem sikerült: %s", error)
                 QMessageBox.warning(
