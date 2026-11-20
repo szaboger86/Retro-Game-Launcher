@@ -310,7 +310,8 @@ class SettingsDialog(QDialog):
         soundfont_row.addWidget(soundfont_browse)
 
         gain_note = QLabel(
-            "A hangkészlet a MIDI-zene hangszereinek hangja (SoundFont, .sf2/.sf3). "
+            "A hangkészlet a MIDI-zene hangszereinek hangja (SoundFont .sf2/.sf3, vagy a Windows "
+            "gm.dls fájlja: a Microsoft GS Wavetable hangzása). "
             "További ingyenes hangkészletek: opl3-soundfont (Sound Blaster FM), "
             f"musescore-general-soundfont csomag. Az OK gombra érvényesül (a szolgáltatás újraindul). {recommended} fölött a "
             "hangosabb részeknél torzulhat."
@@ -421,7 +422,7 @@ class SettingsDialog(QDialog):
             self,
             "Hangkészlet (SoundFont) kiválasztása",
             str(Path.home()),
-            "SoundFont (*.sf2 *.sf3 *.SF2 *.SF3)",
+            "Hangkészlet (*.sf2 *.sf3 *.dls *.SF2 *.SF3 *.DLS)",
         )
 
         if not selected:

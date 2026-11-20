@@ -362,7 +362,9 @@ SOUNDFONT_DIRS = (
     Path("/usr/share/soundfonts"),
     Path.home() / ".local" / "share" / "soundfonts",
 )
-SOUNDFONT_SUFFIXES = {".sf2", ".sf3"}
+# A .dls a Windows "Microsoft GS Wavetable SW Synth" hangkészletének formátuma (gm.dls):
+# a Debian FluidSynth-je (libinstpatch-csel) közvetlenül betölti (2026-11-20).
+SOUNDFONT_SUFFIXES = {".sf2", ".sf3", ".dls"}
 
 # Kiegészítő hangkészletek: önmagukban nincs bennük alap hangszer (a FluidSynth
 # "No preset found"-ot ír, és nem szól), az alapkészlettel együtt kell betölteni.
