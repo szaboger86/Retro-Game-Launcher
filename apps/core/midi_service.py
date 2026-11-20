@@ -370,6 +370,12 @@ SOUNDFONT_SUFFIXES = {".sf2", ".sf3"}
 ADDON_SOUNDFONTS = {"fluidr3_gs": "FluidR3_GM"}
 
 
+def is_addon_soundfont(path: Path) -> bool:
+    """Kiegészítő (önmagában nem szóló) hangkészlet-e; a Beállításokban nem választható."""
+
+    return path.stem.lower() in ADDON_SOUNDFONTS
+
+
 def addon_base(path: Path) -> Path | None:
     """A kiegészítő hangkészlet alapkészlete (ugyanabban a mappában), ha van."""
 

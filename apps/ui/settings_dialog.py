@@ -397,16 +397,11 @@ class SettingsDialog(QDialog):
         except OSError:
             size = "?"
 
-        label = f"{path.stem} ({size})"
-        base = midi_service.addon_base(path)
-
-        if base is not None:
-            label += f" – kiegészítő, a {base.stem}-mel együtt"
-        elif path.stem.lower() in midi_service.ADDON_SOUNDFONTS:
-            # Alapkészlet nélkül nem szól: nem kínáljuk fel.
+        # A kiegészítő hangkészlet (pl. FluidR3_GS) önmagában nem szól: nem választható.
+        if midi_service.is_addon_soundfont(path):
             return
 
-        self.midi_soundfont_combo.addItem(label, str(path))
+        self.midi_soundfont_combo.addItem(f"{path.stem} ({size})", str(path))
         self.midi_soundfont_combo.setItemData(
             self.midi_soundfont_combo.count() - 1, str(path), Qt.ItemDataRole.ToolTipRole
         )
@@ -420,6 +415,15 @@ class SettingsDialog(QDialog):
         )
 
         if not selected:
+            return
+
+        if midi_service.is_addon_soundfont(Path(selected)):
+            QMessageBox.information(
+                self,
+                "Hangkészlet",
+                "Ez csak egy kiegészítő hangkészlet (alap hangszerek nélkül), önmagában "
+                "nem szól, ezért nem választható.",
+            )
             return
 
         self._add_soundfont_item(selected)
