@@ -53,6 +53,10 @@ Támogatott kulcsok (mind elhagyható):
                    játék (gamescope-nál a gamescope) ablakát teljes képernyőre kényszeríti
                    (apps/core/kwin_rules.py)
 
+A profil "disc_executable" kulcsa (a "settings" mellett) a lemezről futó játék (nincs
+telepítője) indítófájlja a lemez gyökeréhez képest: ha a játékot telepítősként, ISO-val
+veszik fel, a launcher Játék CD-ként rögzíti (pl. DCCD002), nem futtat telepítőt.
+
 A profil "cnc_ddraw_paths" kulcsa (a "settings" mellett) a lemez azon mappái (a lemez
 gyökeréhez képest), ahová indításkor cnc-ddraw kerül (az írható lemezrétegbe), pl. egy
 demólemez 256 színű DirectDraw-os demóinál; a ddraw=n,b override ilyenkor is beáll.
@@ -96,6 +100,8 @@ PROFILES: dict[str, dict] = {
         # A lemez 256 színű DirectDraw-os demói Wine alatt fekete képet adnak; a cnc-ddraw
         # a demó mappájába kerül (az írható rétegbe), a menüt és a többi demót nem érinti.
         "cnc_ddraw_paths": ["demok/Lordor2"],
+        # Lemezről futó játék (nincs telepítője): telepítősként felvéve is Játék CD lesz.
+        "disc_executable": "DCCD002.exe",
         "settings": {
             "windows_version": "win10",
             "resolution": "800x600",
@@ -266,6 +272,12 @@ def profile_choices() -> list[tuple[str, str]]:
     """(azonosító, felirat) párok a felületnek."""
 
     return [(profile_id, profile["label"]) for profile_id, profile in PROFILES.items()]
+
+
+def disc_executable_for_profile(profile_id: str | None) -> str:
+    """A profil szerint lemezről futó játék indítófájlja a lemezen (üres, ha nem ilyen)."""
+
+    return str((PROFILES.get(profile_id or "") or {}).get("disc_executable") or "")
 
 
 def settings_for_profile(profile_id: str | None) -> dict:

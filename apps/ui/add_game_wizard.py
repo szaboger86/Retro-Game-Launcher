@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from apps.core.iso_mount import IsoMountError, find_installer, mount_iso, mount_point_for, unmount_iso
 from apps.core.wine_profiles import (
+    disc_executable_for_profile,
     DEFAULT_PROFILE_ID,
     profile_choices,
     settings_for_profile,
@@ -600,6 +601,17 @@ class AddGameWizard(QWizard):
 
                 if extra:
                     game_data["iso_paths"] = [path, *extra]
+
+        # Lemezről futó játék, amit telepítősként vettek fel (pl. DCCD002): a profil
+        # tudja, hogy nincs mit telepíteni, és melyik a lemezen az indítófájl.
+        if kind == "installer" and path.lower().endswith(".iso"):
+            disc_exe = disc_executable_for_profile((game_data.get("wine_settings") or {}).get("profile"))
+
+            if disc_exe:
+                game_data.pop("is_installer", None)
+                game_data.pop("iso_paths", None)
+                kind = "cd"
+                page.disc_exe_edit.setText(disc_exe)
 
         if kind == "cd":
             relative = page.disc_exe_edit.text().strip().lstrip("/")
