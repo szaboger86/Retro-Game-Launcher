@@ -557,7 +557,9 @@ def gamescope_prefix(settings: dict) -> list[str]:
 
     binary = _gamescope_binary()
 
-    if not settings.get("gamescope") or binary is None:
+    from apps.core.display_session import gamescope_enabled
+
+    if not gamescope_enabled(settings) or binary is None:
         return []
 
     resolution = str(settings.get("resolution", DEFAULT_RESOLUTION)).strip().lower()

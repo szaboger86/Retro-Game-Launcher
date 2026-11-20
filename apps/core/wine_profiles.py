@@ -108,10 +108,10 @@ PROFILES: dict[str, dict] = {
             "windows_version": "win10",
             "resolution": "800x600",
             "fullscreen": True,
-            # A menü (AMENU.EXE) gamescope nélkül kis ablakban, hibásan rajzolódik (2026-11-20).
-            # A cnc-ddraw-os demók gamescope-on belül keret nélküli módban a teljes képre
-            # skáláznak (apps/core/cnc_ddraw.py ini_values).
-            "gamescope": True,
+            # Csak Waylanden gamescope (2026-11-20): X11-en a Wine maga vált felbontást, így a
+            # menü és a demók (a Time Commando is) gamescope nélkül teljes képernyősek;
+            # Waylanden gamescope nélkül a menü kis ablakban, hibásan rajzolódik.
+            "gamescope": "wayland",
             # KDE Waylanden a gamescope -f nem érvényesül (csak Super+F után).
             "kwin_fullscreen": True,
             "arch": "win32",

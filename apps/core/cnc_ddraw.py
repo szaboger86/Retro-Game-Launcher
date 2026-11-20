@@ -66,7 +66,9 @@ def ini_values(settings: dict) -> dict[str, str]:
     # képernyője viszont rögzített (pl. 800x600), így a kép a sarokba kerülne (Time
     # Commando a DCCD002 menüjéből, 2026-11-20). Ott a keret nélküli mód a jó: a gamescope
     # teljes képére skáláz (a KDE-s visszaugrás gamescope-on belül nem jön elő).
-    if settings.get("gamescope"):
+    from apps.core.display_session import gamescope_enabled
+
+    if gamescope_enabled(settings):
         values["windowed"] = "true"
 
     custom = settings.get("cnc_ddraw")

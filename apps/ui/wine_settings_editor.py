@@ -37,6 +37,8 @@ ARCHITECTURES = [
     ("win64", "64 bites (win64)"),
 ]
 
+from apps.core.display_session import GAMESCOPE_WAYLAND_ONLY
+
 RESOLUTIONS = ["auto", "640x400", "640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080"]
 
 
@@ -71,6 +73,8 @@ class WineSettingsEditor(QWidget):
 
         self.fullscreen_check = QCheckBox("Teljes képernyő (virtuális asztal nélkül)")
         self.gamescope_check = QCheckBox("Skálázás gamescope-pal (Wayland, kis felbontású játékhoz)")
+        self.gamescope_wayland_check = QCheckBox("    csak Wayland-munkamenetben (X11-en a Wine maga vált felbontást)")
+        self.gamescope_check.toggled.connect(self.gamescope_wayland_check.setEnabled)
         self.cnc_ddraw_check = QCheckBox("Skálázás cnc-ddraw-val (régi 2D-s DirectDraw-játékhoz)")
         self.kwin_check = QCheckBox("Teljes képernyő kényszerítése KDE-ablakszabállyal")
         self.kwin_check.setToolTip(
@@ -122,6 +126,7 @@ class WineSettingsEditor(QWidget):
         display_layout = QVBoxLayout(display)
         display_layout.addWidget(self.fullscreen_check)
         display_layout.addWidget(self.gamescope_check)
+        display_layout.addWidget(self.gamescope_wayland_check)
         display_layout.addWidget(self.cnc_ddraw_check)
         display_layout.addWidget(self.kwin_check)
         resolution_form = QFormLayout()
@@ -183,6 +188,8 @@ class WineSettingsEditor(QWidget):
 
         self.fullscreen_check.setChecked(bool(settings.get("fullscreen")))
         self.gamescope_check.setChecked(bool(settings.get("gamescope")))
+        self.gamescope_wayland_check.setChecked(settings.get("gamescope") == GAMESCOPE_WAYLAND_ONLY)
+        self.gamescope_wayland_check.setEnabled(self.gamescope_check.isChecked())
         self.cnc_ddraw_check.setChecked(bool(settings.get("cnc_ddraw")))
         self.kwin_check.setChecked(bool(settings.get("kwin_fullscreen")))
         self.resolution_combo.setCurrentText(str(settings.get("resolution", "1024x768")))
@@ -223,7 +230,12 @@ class WineSettingsEditor(QWidget):
 
         result["windows_version"] = self.windows_combo.currentData()
         result["fullscreen"] = self.fullscreen_check.isChecked()
-        result["gamescope"] = self.gamescope_check.isChecked()
+        if not self.gamescope_check.isChecked():
+            result["gamescope"] = False
+        elif self.gamescope_wayland_check.isChecked():
+            result["gamescope"] = GAMESCOPE_WAYLAND_ONLY
+        else:
+            result["gamescope"] = True
 
         result["kwin_fullscreen"] = self.kwin_check.isChecked()
 
