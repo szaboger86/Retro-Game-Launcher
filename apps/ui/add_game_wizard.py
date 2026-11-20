@@ -27,12 +27,13 @@ from PySide6.QtWidgets import (
 
 from apps.core.iso_mount import IsoMountError, find_installer, mount_iso, mount_point_for, unmount_iso
 from apps.core.wine_profiles import (
+    disc_executable_for_profile,
     DEFAULT_PROFILE_ID,
     profile_choices,
     settings_for_profile,
     suggest_profile,
 )
-from apps.core.game_store import set_demo
+from apps.core.game_store import load_games, same_identity, set_demo
 from apps.core.wine_settings import game_slug
 from apps.ui.icon_browser_dialog import IconBrowserDialog
 from apps.ui.wine_settings_editor import WineSettingsEditor
@@ -370,6 +371,21 @@ class GameDataPage(QWizardPage):
         if not name:
             return warn("Hiányzó név", "Add meg a játék nevét.")
 
+        # A névütközést már itt jelezzük, ne csak a varázsló végén (akkor minden kitöltött
+        # adat elveszne).
+        candidate = {"name": name}
+        set_demo(candidate, self.demo_checkbox.isChecked())
+
+        if any(same_identity(candidate, existing) for existing in load_games()):
+            edition = "demóként" if self.demo_checkbox.isChecked() else "teljes verzióként"
+            other = "teljes verzióként" if self.demo_checkbox.isChecked() else "demóként"
+            return warn(
+                "Már szerepel a listában",
+                f"Ilyen nevű játék már szerepel a launcherben {edition}:\n\n{name}\n\n"
+                "Ha újra akarod telepíteni, előbb töröld a meglévőt (a prefixével együtt), "
+                f"vagy adj neki más nevet. Ugyanezzel a névvel {other} felveheted.",
+            )
+
         if not path:
             return warn("Hiányzó fájl", "Válassz fájlt a játékhoz.")
 
@@ -600,6 +616,17 @@ class AddGameWizard(QWizard):
 
                 if extra:
                     game_data["iso_paths"] = [path, *extra]
+
+        # Lemezről futó játék, amit telepítősként vettek fel (pl. DCCD002): a profil
+        # tudja, hogy nincs mit telepíteni, és melyik a lemezen az indítófájl.
+        if kind == "installer" and path.lower().endswith(".iso"):
+            disc_exe = disc_executable_for_profile((game_data.get("wine_settings") or {}).get("profile"))
+
+            if disc_exe:
+                game_data.pop("is_installer", None)
+                game_data.pop("iso_paths", None)
+                kind = "cd"
+                page.disc_exe_edit.setText(disc_exe)
 
         if kind == "cd":
             relative = page.disc_exe_edit.text().strip().lstrip("/")

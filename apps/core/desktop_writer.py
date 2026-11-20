@@ -155,6 +155,17 @@ def build_exec_command(
 
 
 
+def _working_dir(executable_path: str) -> Path:
+    """
+    A parancsikon munkamappája: az indítófájl mappája, vagy ha az (még) nem létezik,
+    pl. a felcsatolatlan lemezen, a saját mappánk (a launcher úgyis maga állítja be).
+    """
+
+    folder = Path(executable_path).parent
+
+    return folder if folder.is_dir() else Path.home()
+
+
 def create_menu_desktop_launcher(
     name: str,
     executable_path: str,
@@ -181,7 +192,10 @@ def create_menu_desktop_launcher(
     if not clean_executable:
         raise ValueError("Hiányzik az indítófájl vagy parancs.")
 
-    if launcher_type != "Egyedi parancs":
+    # A Wine-os és DOSBox-os parancsikon a launchert hívja (--launch), ami maga keresi
+    # meg / csatolja fel az indítófájlt (pl. lemezről futó játéknál), így ott nem kell
+    # léteznie a parancsikon készítésekor.
+    if launcher_type not in ("Egyedi parancs", "wine", "dosbox"):
         executable = Path(clean_executable)
 
         if not executable.exists():
@@ -207,7 +221,7 @@ def create_menu_desktop_launcher(
         "Type=Application",
         f"Name={_shown_name(clean_name, demo)}{DISPLAY_SUFFIX}",
         f"Exec={exec_command}",
-        f"Path={Path(clean_executable).parent}",
+        f"Path={_working_dir(clean_executable)}",
         "Terminal=false",
         "Categories=Game;Emulator;",
         "NoDisplay=false",
@@ -263,7 +277,7 @@ def create_desktop_icon_launcher(
         "Type=Application",
         f"Name={_shown_name(clean_name, demo)}{DISPLAY_SUFFIX}",
         f"Exec={exec_command}",
-        f"Path={Path(executable_path).parent}",
+        f"Path={_working_dir(executable_path)}",
         "Terminal=false",
         "NoDisplay=false",
         "StartupNotify=true",

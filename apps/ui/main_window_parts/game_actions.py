@@ -80,6 +80,7 @@ from apps.core.iso_mount import (
     unmount_iso,
 )
 from apps.core.wine_settings import (
+    kill_orphaned_prefix_processes,
     WINE_PREFIXES_DIR,
     WineSetupError,
     game_slug,
@@ -100,6 +101,46 @@ logger = get_logger(__name__)
 
 LOG_FILTER_SCRIPT = Path(_log_filter_module.__file__).resolve()
 MIDI_RESET_SCRIPT = Path(_midi_reset_module.__file__).resolve()
+
+def _discard_cancelled_add(game_data, prefix_existed: bool) -> None:
+    """
+    A felvételkor megszakított Wine-előkészítés / telepítés után a játék nem kerül a
+    listába, és minden maradványa törlődik: a most létrehozott prefix, a felcsatolt
+    lemez, a lemezváltozások és a telepítési napló (a korábban is létező prefix marad).
+    """
+
+    name = display_name(game_data)
+    logger.info("Megszakított felvétel, a maradványok törlése: %s", name)
+
+    try:
+        subprocess.run(["wineserver", "-k"], env=wine_env_for_game(game_data),
+                       check=False, capture_output=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+    kill_orphaned_prefix_processes(game_data)
+
+    for mount_dir in all_disc_mount_points(game_slug(game_data), len(game_discs(game_data))):
+        unmount_iso(mount_dir)
+
+    leftovers = [disc_changes_dir(game_slug(game_data))]
+
+    if not prefix_existed:
+        leftovers.insert(0, wine_prefix_path(game_data))
+
+    for folder in leftovers:
+        try:
+            if folder.is_dir() and not os.path.ismount(folder):
+                shutil.rmtree(folder)
+                logger.info("Törölve: %s", folder)
+        except OSError as error:
+            logger.warning("A maradvány törlése nem sikerült (%s): %s", folder, error)
+
+    try:
+        delete_game_logs(game_data)
+    except OSError as error:
+        logger.warning("A telepítési napló törlése nem sikerült: %s", error)
+
 
 def run_wine_installer_and_find_game(window, game_data, installer_path):
     """
@@ -136,7 +177,7 @@ def run_wine_installer_and_find_game(window, game_data, installer_path):
         )
 
     if dialog.was_cancelled:
-        return
+        return "cancelled"
 
     candidates = find_game_candidates(
         prefix, dialog.files_before, installer_path, game_data.get("wine_settings")
@@ -353,13 +394,20 @@ def open_add_game_dialog(window):
             return
 
         installer_path = game_data["executable_path"] if is_installer else None
+        prefix_existed = (wine_prefix_path(game_data) / "system.reg").exists()
 
         # Mindkét esetben háttérszálon fut, hogy a felület ne fagyjon le.
         if installer_path:
-            run_wine_installer_and_find_game(window, game_data, installer_path)
+            if run_wine_installer_and_find_game(window, game_data, installer_path) == "cancelled":
+                _discard_cancelled_add(game_data, prefix_existed)
+                return
         else:
             prepare_dialog = WineInstallDialog(game_data, None, window)
             prepare_dialog.exec()
+
+            if prepare_dialog.was_cancelled:
+                _discard_cancelled_add(game_data, prefix_existed)
+                return
 
             if prepare_dialog.fatal:
                 QMessageBox.critical(
@@ -380,38 +428,47 @@ def open_add_game_dialog(window):
                     "hiányozhatnak. A részletek a naplóban (Súgó > Napló megnyitása) vannak.",
                 )
 
-    if is_installer or game_data.get("disc_executable"):
-        # Telepítős játéknál és lemezes játéknál (ahol az indítófájl a felcsatolt
-        # lemezen van) elsőre csak a listába kerül; az ikonok később a
-        # Tulajdonságok ablakban kapcsolhatók be.
-        create_menu_icon = create_desktop_icon = False
-    else:
-        create_menu_icon = wizard.should_create_menu_icon()
-        create_desktop_icon = wizard.should_create_desktop_icon()
+    create_menu_icon = wizard.should_create_menu_icon()
+    create_desktop_icon = wizard.should_create_desktop_icon()
+
+    # Telepítős játéknál csak akkor, ha a telepítés után megvan a játék indítófájlja
+    # (különben még az ISO / a telepítő az, és a parancsikon azt indítaná).
+    if is_installer:
+        executable = str(game_data.get("executable_path", "") or "")
+
+        if not executable or executable.lower().endswith(".iso") or not Path(executable).exists():
+            if create_menu_icon or create_desktop_icon:
+                logger.info("A parancsikonok kimaradtak: a telepített játék indítófájlja még nincs meg.")
+                QMessageBox.information(
+                    window,
+                    "Parancsikonok",
+                    "A parancsikonok most nem készültek el, mert a játék indítófájlja még "
+                    "nincs kiválasztva. A Tulajdonságok ablakban később bekapcsolhatók.",
+                )
+
+            create_menu_icon = create_desktop_icon = False
 
     if create_menu_icon:
-        desktop_path = create_menu_desktop_launcher(
-            name=game_data["name"],
-            executable_path=game_data["executable_path"],
-            icon_path=effective_icon(game_data),
-            launcher_type=game_data["type"],
-            wine_settings=game_data.get("wine_settings"),
-            demo=is_demo(game_data),
+        desktop_path = _create_shortcut_safely(
+            window, create_menu_desktop_launcher, game_data, "Menü parancsikon létrehozása sikertelen",
         )
 
-        game_data["desktop_path"] = str(desktop_path)
+        if desktop_path is not None:
+            game_data["desktop_path"] = str(desktop_path)
 
     if create_desktop_icon:
-        desktop_icon_path = create_desktop_icon_launcher(
-            name=game_data["name"],
-            executable_path=game_data["executable_path"],
-            icon_path=effective_icon(game_data),
-            launcher_type=game_data["type"],
-            wine_settings=game_data.get("wine_settings"),
-            demo=is_demo(game_data),
+        desktop_icon_path = _create_shortcut_safely(
+            window, create_desktop_icon_launcher, game_data, "Asztali parancsikon létrehozása sikertelen",
         )
 
-        game_data["desktop_icon_path"] = str(desktop_icon_path)
+        if desktop_icon_path is not None:
+            game_data["desktop_icon_path"] = str(desktop_icon_path)
+
+    if create_menu_icon or create_desktop_icon:
+        subprocess.run(
+            ["update-desktop-database", str(Path.home() / ".local/share/applications")],
+            check=False,
+        )
 
     games.append(game_data)
     save_games(games)
@@ -704,6 +761,10 @@ def remove_wine_data(window, game):
     except (OSError, subprocess.TimeoutExpired):
         pass
 
+    # A wineserver nélkül maradt árva folyamatokat a "wineserver -k" nem éri el,
+    # pedig foglalják a lemezt.
+    kill_orphaned_prefix_processes(game)
+
     mount_dirs = all_disc_mount_points(game_slug(game), len(game_discs(game)))
 
     for mount_dir in mount_dirs:
@@ -796,6 +857,7 @@ def _run_own_uninstaller(window, game, uninstaller) -> bool:
     process.finished.connect(lambda *_: dialog.accept())
     process.errorOccurred.connect(lambda *_: dialog.accept())
     process.start("sh", ["-c", 'wine "$1"; wineserver -w', "sh", str(uninstaller)])
+    logger.info("Az eredeti eltávolító indul: %s", uninstaller)
 
     result = dialog.exec()
 
@@ -851,9 +913,11 @@ def delete_selected_game(window):
     desktop_icon_path = game.get("desktop_icon_path", "")
 
     uninstaller = _own_uninstaller(game)
+    logger.info("Játék eltávolítása: %s (saját eltávolító: %s)", name, uninstaller or "nincs")
 
     if uninstaller is not None:
         choice = _ask_uninstall_mode(window, name, uninstaller)
+        logger.info("Eltávolítási mód: %s", choice or "mégse")
 
         if choice is None:
             return
@@ -912,6 +976,7 @@ def delete_selected_game(window):
     )
 
     window._reload_games()
+    logger.info("Játék eltávolítva: %s", name)
 
     QMessageBox.information(
         window,
@@ -1295,6 +1360,11 @@ def launch_game(window, game, use_desktop_entry=True):
 
     if game_type == "wine" and not _ensure_wine_prefix(window, game):
         return
+
+    # Egy korábbi, összeomlott indítás (pl. gamescope) árva Wine-folyamatai foglalnák a
+    # lemezt, és a prefixben is zavarnának.
+    if game_type == "wine":
+        kill_orphaned_prefix_processes(game)
 
     disc_root = None
 

@@ -8,6 +8,7 @@ kézzel babrálni a Wine beállításait minden egyes játéknál.
 
 import os
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -752,6 +753,79 @@ def prefix_user_processes(game: dict) -> list[str]:
             names.append(name)
 
     return sorted(set(names), key=str.lower)
+
+
+def _process_age_seconds(pid_dir: Path) -> float | None:
+    try:
+        fields = (pid_dir / "stat").read_text().rsplit(")", 1)[1].split()
+        start_ticks = int(fields[19])
+        uptime = float(Path("/proc/uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+    return uptime - start_ticks / os.sysconf("SC_CLK_TCK")
+
+
+ORPHAN_MIN_AGE = 10
+
+
+def kill_orphaned_prefix_processes(game: dict) -> int:
+    """
+    A prefix árva folyamatainak leállítása: ha a prefixhez nem fut wineserver, a
+    benne maradt folyamatok (pl. egy összeomlott gamescope után a winedevice.exe és a
+    gamescopereaper) már nem működhetnek, de foglalják a felcsatolt lemezt (2026-11-20).
+    A frissen (ORPHAN_MIN_AGE mp-en belül) indult folyamatokhoz nem nyúl. Visszaadja a
+    leállított folyamatok számát.
+    """
+
+    prefix = os.path.realpath(wine_prefix_path(game))
+    members: list[tuple[int, str]] = []
+
+    for pid_dir in Path("/proc").iterdir():
+        if not pid_dir.name.isdigit() or int(pid_dir.name) == os.getpid():
+            continue
+
+        found = _process_prefix(pid_dir)
+
+        if found is None or os.path.realpath(found) != prefix:
+            continue
+
+        name = _process_name(pid_dir)
+
+        # Fut a wineserver: a prefix él (pl. fut a játék), nincs árva.
+        if name.lower().startswith("wineserver"):
+            return 0
+
+        age = _process_age_seconds(pid_dir)
+
+        if age is not None and age < ORPHAN_MIN_AGE:
+            continue
+
+        members.append((int(pid_dir.name), name))
+
+    if not members:
+        return 0
+
+    logger.info(
+        "A prefix árva folyamatainak leállítása (%s): %s",
+        prefix, ", ".join(f"{name} ({pid})" for pid, name in members),
+    )
+
+    for signal_number in (signal.SIGTERM, signal.SIGKILL):
+        for pid, _name in members:
+            try:
+                os.kill(pid, signal_number)
+            except ProcessLookupError:
+                continue
+            except PermissionError as error:
+                logger.warning("Az árva folyamat (%s) nem állítható le: %s", pid, error)
+
+        deadline = time.monotonic() + 3
+
+        while time.monotonic() < deadline and any(Path(f"/proc/{pid}").exists() for pid, _ in members):
+            time.sleep(0.1)
+
+    return len(members)
 
 
 def wait_for_prefix_processes(game: dict, timeout: int = 30) -> None:
