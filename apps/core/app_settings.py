@@ -33,6 +33,8 @@ DEFAULT_SETTINGS = {
     "log_debug": False,
     # A kikapcsolt funkciók naplója (apps/core/logger.py LOG_AREAS kulcsai); a hibák így is naplózódnak.
     "log_areas_off": [],
+    # A MIDI (FluidSynth) hangereje, a -g kapcsoló értéke (apps/core/midi_service.py).
+    "midi_gain": 1.0,
 }
 
 
