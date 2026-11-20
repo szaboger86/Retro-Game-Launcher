@@ -426,6 +426,11 @@ class SettingsDialog(QDialog):
 
         self._refresh_midi_status()
 
+    def done(self, result: int) -> None:
+        # Az ablak bezárásakor a MIDI-állapot figyelése is álljon le.
+        self._status_timer.stop()
+        super().done(result)
+
     def _accept(self) -> None:
         self._settings["view_mode"] = VIEW_LIST if self.list_radio.isChecked() else VIEW_GRID
         self._settings["theme"] = THEME_LIGHT if self.light_radio.isChecked() else THEME_DARK
