@@ -71,8 +71,10 @@ from apps.core.iso_mount import (
     game_discs,
     link_cdrom_drive,
     mount_iso,
+    disc_changes_dir,
     mount_point_for,
     resolve_on_disc,
+    writable_disc,
     unmount_iso,
 )
 from apps.core.wine_settings import (
@@ -704,7 +706,7 @@ def remove_wine_data(window, game):
     for mount_dir in mount_dirs:
         unmount_iso(mount_dir)
 
-    for target in (prefix, *mount_dirs):
+    for target in (prefix, *mount_dirs, disc_changes_dir(game_slug(game))):
         try:
             if target.is_dir() and not os.path.ismount(target):
                 shutil.rmtree(target)
@@ -994,12 +996,19 @@ def _mount_game_iso_if_needed(game) -> Path | None:
     mount_dir = None
 
     try:
-        mount_dir = mount_iso(iso_path, mount_point_for(game_slug(game)))
+        mount_point = mount_point_for(game_slug(game))
+        disc_dir = mount_iso(iso_path, mount_point)
+        mount_dir = disc_dir
+
+        # Lemezről futó játéknál írható réteg a lemez fölé (lásd iso_mount.writable_disc):
+        # a régi játékok gyakran írásra nyitják meg a saját fájljaikat a CD-n.
+        if game.get("disc_executable"):
+            mount_dir = writable_disc(disc_dir, mount_point, game_slug(game))
 
         # A meghajtó beállítása a prefixbe ír: nem létező prefixnél kihagyjuk, hogy ne
         # jöjjön létre egy alapértelmezett, profil nélküli prefix.
         if (wine_prefix_path(game) / "system.reg").exists():
-            link_cdrom_drive(wine_prefix_path(game), mount_dir)
+            link_cdrom_drive(wine_prefix_path(game), mount_dir, device_source=disc_dir)
             mark_drive_as_cdrom(game)
     except Exception as error:
         logger.warning("Az ISO felcsatolása indításkor nem sikerült: %s", error)
