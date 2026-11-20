@@ -33,7 +33,7 @@ from apps.core.wine_profiles import (
     settings_for_profile,
     suggest_profile,
 )
-from apps.core.game_store import set_demo
+from apps.core.game_store import load_games, same_identity, set_demo
 from apps.core.wine_settings import game_slug
 from apps.ui.icon_browser_dialog import IconBrowserDialog
 from apps.ui.wine_settings_editor import WineSettingsEditor
@@ -370,6 +370,21 @@ class GameDataPage(QWizardPage):
 
         if not name:
             return warn("Hiányzó név", "Add meg a játék nevét.")
+
+        # A névütközést már itt jelezzük, ne csak a varázsló végén (akkor minden kitöltött
+        # adat elveszne).
+        candidate = {"name": name}
+        set_demo(candidate, self.demo_checkbox.isChecked())
+
+        if any(same_identity(candidate, existing) for existing in load_games()):
+            edition = "demóként" if self.demo_checkbox.isChecked() else "teljes verzióként"
+            other = "teljes verzióként" if self.demo_checkbox.isChecked() else "demóként"
+            return warn(
+                "Már szerepel a listában",
+                f"Ilyen nevű játék már szerepel a launcherben {edition}:\n\n{name}\n\n"
+                "Ha újra akarod telepíteni, előbb töröld a meglévőt (a prefixével együtt), "
+                f"vagy adj neki más nevet. Ugyanezzel a névvel {other} felveheted.",
+            )
 
         if not path:
             return warn("Hiányzó fájl", "Válassz fájlt a játékhoz.")
