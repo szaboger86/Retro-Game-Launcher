@@ -81,6 +81,14 @@ class SettingsDialog(QDialog):
         )
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
+        self._button_box = buttons
+
+        # Állapotsor a gombok mellett (pl. ha az OK után a MIDI-szolgáltatás újraindul).
+        self.status_line = QLabel()
+        self.status_line.setStyleSheet("color: palette(placeholder-text);")
+        footer = QHBoxLayout()
+        footer.addWidget(self.status_line, 1)
+        footer.addWidget(buttons)
 
         body = QHBoxLayout()
         body.addWidget(self.category_list)
@@ -88,11 +96,13 @@ class SettingsDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addLayout(body)
-        layout.addWidget(buttons)
+        layout.addLayout(footer)
 
     def done(self, result: int) -> None:
-        # A Wine-oldal méretszámoló szála ne fusson tovább a bezárt ablak mögött.
+        # A Wine-oldal méretszámoló szála és a MIDI-állapot figyelése ne fusson tovább
+        # a bezárt ablak mögött.
         self.wine_page.shutdown()
+        self._status_timer.stop()
         super().done(result)
 
     def _add_category(self, title: str, page: QWidget) -> None:
@@ -301,8 +311,8 @@ class SettingsDialog(QDialog):
 
         gain_note = QLabel(
             "A hangkészlet a MIDI-zene hangszereinek hangja (SoundFont, .sf2/.sf3). "
-            "További ingyenes hangkészletek: fluid-soundfont-gs, musescore-general-soundfont "
-            f"csomag. Az OK gombra érvényesül (a szolgáltatás újraindul). {recommended} fölött a "
+            "További ingyenes hangkészletek: opl3-soundfont (Sound Blaster FM), "
+            f"musescore-general-soundfont csomag. Az OK gombra érvényesül (a szolgáltatás újraindul). {recommended} fölött a "
             "hangosabb részeknél torzulhat."
         )
         gain_note.setWordWrap(True)
@@ -439,11 +449,6 @@ class SettingsDialog(QDialog):
 
         self._refresh_midi_status()
 
-    def done(self, result: int) -> None:
-        # Az ablak bezárásakor a MIDI-állapot figyelése is álljon le.
-        self._status_timer.stop()
-        super().done(result)
-
     def _accept(self) -> None:
         self._settings["view_mode"] = VIEW_LIST if self.list_radio.isChecked() else VIEW_GRID
         self._settings["theme"] = THEME_LIGHT if self.light_radio.isChecked() else THEME_DARK
@@ -470,7 +475,11 @@ class SettingsDialog(QDialog):
 
         # A MIDI-beállítás csendben érvényesül; csak hiba esetén jön üzenet.
         if midi_service.is_installed() and (gain_changed or soundfont_changed):
+            # Az újraindítás pár másodperc: az állapotsor jelzi, miért nem zárul be azonnal.
+            self.status_line.setText("A MIDI-szolgáltatás újraindítása, kis türelmet…")
+            self._button_box.setEnabled(False)
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            QApplication.processEvents()
 
             try:
                 midi_service.apply_settings(
