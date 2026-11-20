@@ -80,6 +80,7 @@ from apps.core.iso_mount import (
     unmount_iso,
 )
 from apps.core.wine_settings import (
+    kill_orphaned_prefix_processes,
     WINE_PREFIXES_DIR,
     WineSetupError,
     game_slug,
@@ -704,6 +705,10 @@ def remove_wine_data(window, game):
     except (OSError, subprocess.TimeoutExpired):
         pass
 
+    # A wineserver nélkül maradt árva folyamatokat a "wineserver -k" nem éri el,
+    # pedig foglalják a lemezt.
+    kill_orphaned_prefix_processes(game)
+
     mount_dirs = all_disc_mount_points(game_slug(game), len(game_discs(game)))
 
     for mount_dir in mount_dirs:
@@ -1295,6 +1300,11 @@ def launch_game(window, game, use_desktop_entry=True):
 
     if game_type == "wine" and not _ensure_wine_prefix(window, game):
         return
+
+    # Egy korábbi, összeomlott indítás (pl. gamescope) árva Wine-folyamatai foglalnák a
+    # lemezt, és a prefixben is zavarnának.
+    if game_type == "wine":
+        kill_orphaned_prefix_processes(game)
 
     disc_root = None
 
