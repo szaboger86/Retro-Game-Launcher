@@ -60,6 +60,7 @@ from apps.core import cnc_ddraw, kwin_rules
 from apps.core import log_filter as _log_filter_module
 from apps.core import midi_reset as _midi_reset_module
 from apps.core import midi_service
+from apps.core.app_settings import load_settings
 from apps.core.covers import effective_icon
 from apps.core.game_config import apply_config_values
 from apps.core.game_logs import KIND_LAUNCH, delete_game_logs, dxvk_log_level, move_game_logs, new_log_path
@@ -1217,6 +1218,12 @@ def _popen_with_game_log(game, command, cwd=None, env=None):
     log_path = new_log_path(game, KIND_LAUNCH)
     log_filter = None
 
+    # „MIDI csak játék közben”: a szintetizátor most indul, és a játék kilépésekor leáll.
+    midi_only_while_playing = bool(load_settings().get("midi_only_while_playing", True))
+
+    if midi_only_while_playing:
+        midi_service.ensure_running_for_game()
+
     if log_path is not None:
         try:
             log_path.write_text(
@@ -1248,13 +1255,14 @@ def _popen_with_game_log(game, command, cwd=None, env=None):
         if log_filter is not None:
             log_filter.stdin.close()
 
-    _watch_for_stuck_midi(process.pid, game)
+    _watch_for_stuck_midi(process.pid, game, stop_after=midi_only_while_playing)
 
 
-def _watch_for_stuck_midi(pid: int, game: dict | None = None) -> None:
+def _watch_for_stuck_midi(pid: int, game: dict | None = None, stop_after: bool = False) -> None:
     """
     A játék kilépése után elengedi a beragadt MIDI-hangokat (apps/core/midi_reset.py),
-    ha fut a FluidSynth. Külön munkamenetben fut, így a launcher bezárása után is.
+    ha fut a FluidSynth; stop_after esetén utána le is állítja (ha nem fut más játék).
+    Külön munkamenetben fut, így a launcher bezárása után is.
     """
 
     if not midi_service.is_running():
@@ -1266,6 +1274,7 @@ def _watch_for_stuck_midi(pid: int, game: dict | None = None) -> None:
                 sys.executable, "-I", str(MIDI_RESET_SCRIPT), "--wait-pid", str(pid),
                 # Wine-os játéknál a prefix új programjait is figyeli (pl. menüből indított demó).
                 *(["--prefix", str(wine_prefix_path(game))] if game and game.get("type") == "wine" else []),
+                *(["--stop-after"] if stop_after else []),
             ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

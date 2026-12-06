@@ -60,6 +60,20 @@ def setup_menus(window):
     file_menu.addAction(exit_action)
 
 
+    # ----- Eszközök menü ------
+
+    tools_menu = menubar.addMenu("Eszközök")
+
+    audio_release_action = QAction("Hangkimenet felszabadítása...", window)
+    audio_release_action.setToolTip(
+        "Kiírja és bezárja a hangkimenetet foglaló programokat (pl. a játék után futva "
+        "maradt MIDI-szintetizátort, ami miatt az mpv néma marad)"
+    )
+    audio_release_action.triggered.connect(window._show_audio_release)
+    tools_menu.addAction(audio_release_action)
+    tools_menu.setToolTipsVisible(True)
+
+
     # ----- Súgó menü ------
 
     help_menu = menubar.addMenu("Súgó")

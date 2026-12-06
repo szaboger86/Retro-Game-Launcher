@@ -28,6 +28,27 @@ class HelpTopic:
 
 
 DEFAULT_TOPICS: dict[str, str] = {
+    "hang-midi-foglalt-kimenet": """# MIDI-zene és a foglalt hangkimenet
+
+Régi játékok (pl. DCCD002) MIDI-zenéjét a FluidSynth szintetizátor szólaltatja meg.
+
+## Miért néma utána az mpv?
+
+Ha a FluidSynth a játék után is fut, a hangkimenetet (pl. a HDMI-n lévő Soundbart)
+foglalva tartja – akkor is, ha épp nem szól. Az mpv filmnézéskor (AC3/EAC3 átvitelhez)
+közvetlenül nyitná meg ugyanazt az eszközt, de az foglalt, ezért hang nélkül marad.
+
+## A megoldás
+
+- **Beállítások > Hang > MIDI csak játék közben** (alapból be): a launcher a játék
+  indításakor elindítja a MIDI-t, a kilépéskor pedig leállítja – ha nem fut más,
+  a launcherből indított játék.
+- **A MIDI-szolgáltatás ne induljon el bejelentkezéskor:** különben az első játékig
+  foglalhatja a hangkimenetet.
+- **Eszközök > Hangkimenet felszabadítása…:** kiírja, mi használja most a
+  hangkimeneteket, és a kijelölteket bezárja (pl. egy futva maradt FluidSynth-et, vagy
+  játék előtt egy nyitva felejtett mpv-t). A hangrendszer alapfolyamatai nem zárhatók be.
+""",
     "a-program-hasznalata": """# A program használata
 
 Ez a súgó a Retro Game Launcher és a játékok tudnivalóit gyűjti. A bal oldali listából
