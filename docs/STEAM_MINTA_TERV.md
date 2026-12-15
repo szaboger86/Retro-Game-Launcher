@@ -1,6 +1,6 @@
 # Steam-minta: "egy kattintás, bármilyen gépen" – javaslat az RGL-hez
 
-Állapot: ötlet / javaslat (nincs még megvalósítva)
+Állapot: az 1. fázis (rögzített runner) helyett a umu-launcher (UMU-Proton) épült be, 2026-12-15 – lásd `UMU_TAPASZTALATOK.md` és a 9. pont
 Dátum: 2026-11-20
 
 ## 1. Cél
@@ -123,3 +123,20 @@ Igen, kivitelezhető, mert nem egy nagy átírás, hanem egymásra épülő kis 
 - A recept formátuma TOML vagy JSON legyen?
 - A receptek hol legyenek: a játék mappájában vagy központi mappában?
 - A régi játékoknál (DirectDraw) melyik wrapper legyen az alapértelmezett?
+
+## 9. Megvalósítás: umu-launcher (2026-12-15)
+
+A „saját, rögzített runner” (3.1) és a „játékonkénti javítások” (2. pont, 3.) helyett az RGL a
+**umu-launchert** használja, ami a Steam Protonját, a Steam Linux Runtime-ot és a protonfixes
+javításait hozza Steam nélkül:
+
+- Az új Windows-os játékok alapból umu-val (UMU-Proton) indulnak, ha a umu telepítve van és működik.
+- A játék azonosítóját (GAMEID) a launcher a Proton `umu-database.csv`-jéből keresi ki, a
+  protonfixes ez alapján alkalmazza a játék javításait.
+- A profil csak kivétel: a játékra szabott beállítások (Windows-verzió, registry, winetricks,
+  cnc-ddraw stb.) umu alatt is érvényesek, a `"umu": False` pedig visszaváltja a játékot Wine-ra.
+- A régi, Wine-nal létrehozott prefixek Wine-nal futnak tovább. Ha a umu nincs meg, az új
+  játékoknál is a Wine a tartalék.
+
+A Proton-verziót a umu frissíti (mint a Steam). Ha egy játéknak egy adott verzió kell, a
+`umu_proton` kulccsal rögzíthető. Részletek, mérések, teendők: `UMU_TAPASZTALATOK.md`.

@@ -19,10 +19,13 @@ from pathlib import Path
 
 from apps.core.game_store import display_name, load_games
 from apps.core.logger import get_logger
+from apps.core import umu
 from apps.core.wine_settings import (
     WINE_PREFIXES_DIR,
     _set_windows_version,
+    uses_umu,
     wine_extra_env,
+    wine_launcher,
     wine_prefix_path,
 )
 
@@ -111,6 +114,8 @@ def list_prefixes() -> list[PrefixInfo]:
 
         if not info.initialized:
             info.notes.append("nincs inicializálva")
+        elif umu.is_proton_prefix(entry):
+            info.notes.append("Proton (umu)")
 
         if info.game is None:
             info.notes.append("nincs hozzá játék")
@@ -143,8 +148,34 @@ def prefix_env(info: PrefixInfo) -> dict:
 
     if info.game is not None:
         env.update(wine_extra_env(info.game))
+    elif umu.is_proton_prefix(info.path):
+        env["GAMEID"] = umu.DEFAULT_GAME_ID
+        proton_bin = umu.proton_bin()
+
+        if proton_bin is not None:
+            env["PATH"] = f"{proton_bin}{os.pathsep}{env.get('PATH', '')}"
+
+    if is_umu_prefix(info):
+        # A kézzel megnyitott eszköz ne várja meg, hogy a prefixben futó játék kilépjen.
+        env["PROTON_VERB"] = "runinprefix"
 
     return env
+
+
+def is_umu_prefix(info: PrefixInfo) -> bool:
+    """A prefix umu-val (Proton) fut: a játék szerint, vagy ha nincs játék, a prefix alapján."""
+
+    if info.game is not None:
+        return uses_umu(info.game)
+
+    return umu.is_proton_prefix(info.path)
+
+
+def _launcher(info: PrefixInfo) -> list[str]:
+    if info.game is not None:
+        return wine_launcher(info.game)
+
+    return [umu.umu_binary() or "umu-run"] if umu.is_proton_prefix(info.path) else ["wine"]
 
 
 def _spawn(command: list[str], info: PrefixInfo) -> None:
@@ -161,14 +192,19 @@ def _spawn(command: list[str], info: PrefixInfo) -> None:
 
 
 def open_winecfg(info: PrefixInfo) -> None:
-    _spawn(["winecfg"], info)
+    _spawn([*_launcher(info), "winecfg"], info)
 
 
 def open_regedit(info: PrefixInfo) -> None:
-    _spawn(["wine", "regedit"], info)
+    _spawn([*_launcher(info), "regedit"], info)
 
 
 def open_winetricks(info: PrefixInfo) -> None:
+    # umu alatt a Proton saját winetricks-e fut (a protonfixes mappájából).
+    if is_umu_prefix(info):
+        _spawn([*_launcher(info), "winetricks", "--gui"], info)
+        return
+
     if shutil.which("winetricks") is None:
         raise PrefixError("A winetricks nincs telepítve (sudo apt install winetricks).")
 
@@ -199,7 +235,7 @@ def set_windows_version(info: PrefixInfo, windows_version: str) -> None:
     if windows_version not in dict(WINDOWS_VERSIONS):
         raise PrefixError(f"Ismeretlen Windows-verzió: {windows_version}")
 
-    _set_windows_version(prefix_env(info), windows_version)
+    _set_windows_version(prefix_env(info), windows_version, _launcher(info))
 
 
 def is_inside_prefixes_dir(path: Path) -> bool:

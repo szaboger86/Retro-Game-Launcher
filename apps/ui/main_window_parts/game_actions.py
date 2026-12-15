@@ -22,6 +22,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -87,7 +88,9 @@ from apps.core.wine_settings import (
     apply_wine_settings,
     build_wine_command,
     mark_drive_as_cdrom,
+    uses_umu,
     wine_env_for_game,
+    wine_launcher,
     wine_prefix_path,
 )
 from apps.core.wine_game_finder import find_game_candidates, snapshot_exe_files
@@ -856,7 +859,8 @@ def _run_own_uninstaller(window, game, uninstaller) -> bool:
     process.setWorkingDirectory(str(uninstaller.parent))
     process.finished.connect(lambda *_: dialog.accept())
     process.errorOccurred.connect(lambda *_: dialog.accept())
-    process.start("sh", ["-c", 'wine "$1"; wineserver -w', "sh", str(uninstaller)])
+    launcher = shlex.join(wine_launcher(game))
+    process.start("sh", ["-c", f'{launcher} "$1"; wineserver -w', "sh", str(uninstaller)])
     logger.info("Az eredeti eltávolító indul: %s", uninstaller)
 
     result = dialog.exec()
@@ -1323,6 +1327,31 @@ def _ensure_kwin_fullscreen_rule(window, game, executable_path: str) -> None:
         QMessageBox.warning(window, "Teljes képernyő KDE alatt", str(error))
 
 
+def _umu_ready(window, game) -> bool:
+    """
+    A umu-val (Proton) futó játéknál ellenőrzi, hogy a umu-run működik-e. A Proton-prefixet
+    a rendszer Wine-ja nem indíthatja helyette, ezért hiba esetén a játék nem indul.
+    """
+
+    from apps.core import umu
+
+    if not uses_umu(game) or umu.available():
+        return True
+
+    reason = umu.unavailable_reason()
+    logger.warning("A játék umu-val futna, de a umu-run nem használható: %s", reason)
+
+    if window is not None:
+        QMessageBox.warning(
+            window,
+            "umu-launcher",
+            "Ez a játék a umu-val (Proton) fut, de a umu-run most nem használható:\n\n"
+            f"{reason}",
+        )
+
+    return False
+
+
 def launch_game(window, game, use_desktop_entry=True):
     """
     Elindítja a megadott játékot.
@@ -1360,6 +1389,9 @@ def launch_game(window, game, use_desktop_entry=True):
     # A prefixet az ISO felcsatolása előtt kell létrehozni: a lemez beállítása már
     # a prefixbe ír, és egy alapértelmezett, profil nélküli prefixet hozna létre.
     if game_type == "wine" and not ensure_wine_runner_gui(window, game):
+        return
+
+    if game_type == "wine" and not _umu_ready(window, game):
         return
 
     if game_type == "wine" and not _ensure_wine_prefix(window, game):

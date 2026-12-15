@@ -7,6 +7,7 @@ kézzel babrálni a Wine beállításait minden egyes játéknál.
 """
 
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -17,6 +18,7 @@ from typing import Callable
 
 from apps.core.game_store import APP_DATA_DIR, is_demo
 from apps.core.logger import get_logger
+from apps.core.wine_profiles import DEFAULT_PROFILE_ID as DEFAULT_PROFILE
 
 
 logger = get_logger(__name__)
@@ -69,6 +71,66 @@ def game_slug(game: dict) -> str:
 
 def wine_prefix_path(game: dict) -> Path:
     return WINE_PREFIXES_DIR / game_slug(game)
+
+
+def uses_umu(game: dict) -> bool:
+    """
+    Igaz, ha a játék umu-val (UMU-Proton) fut, nem a Wine-nal (apps/core/umu.py).
+
+    - A profil / játék "umu" kulcsa: False = mindig Wine (kivétel), True = mindig umu.
+    - Meglévő prefixnél az számít, mi hozta létre: a Wine-nal készült prefix Wine-nal
+      fut tovább (a Proton átalakítaná), a Proton-prefix umu-val.
+    - Új prefixnél: umu, ha telepítve van és működik; különben a Wine a tartalék.
+    """
+
+    from apps.core import umu
+
+    choice = (game.get("wine_settings") or {}).get("umu")
+
+    if choice is False:
+        return False
+
+    prefix = wine_prefix_path(game)
+
+    if (prefix / "system.reg").exists():
+        return umu.is_proton_prefix(prefix) or choice is True
+
+    return choice is True or umu.available()
+
+
+def wine_launcher(game: dict) -> list[str]:
+    """
+    A Windows-programok indítója a játék prefixében: ["wine"] vagy ["umu-run"].
+    Utána jön a program és az argumentumai (pl. "winecfg", "reg add ...", "explorer").
+    """
+
+    if uses_umu(game):
+        from apps.core import umu
+
+        return [umu.umu_binary() or "umu-run"]
+
+    return ["wine"]
+
+
+def umu_env(game: dict) -> dict:
+    """A umu-run saját változói: GAMEID (a protonfixes ez alapján javít), STORE, PROTONPATH."""
+
+    from apps.core import umu
+
+    settings = game.get("wine_settings") or {}
+    game_id = str(settings.get("umu_game_id") or "").strip() or umu.lookup_game_id(
+        str(game.get("name", "")), game.get("executable_path")
+    )
+    env = {"GAMEID": game_id, "STORE": "none"}
+
+    # Rögzített Proton (kivétel); nélküle a umu a legfrissebb UMU-Protont használja és frissíti.
+    pinned = str(settings.get("umu_proton") or "").strip()
+
+    if pinned:
+        found = umu.proton_dir(pinned)
+        env["PROTONPATH"] = str(found) if found else pinned
+
+    return env
 
 
 def _any_installed_runner_bin() -> Path | None:
@@ -131,10 +193,17 @@ def wine_extra_env(game: dict) -> dict:
 
     settings = game.get("wine_settings") or {}
     extra: dict[str, str] = {}
+    umu_mode = uses_umu(game)
 
     if settings.get("disable_sync"):
         extra["WINEESYNC"] = "0"
         extra["WINEFSYNC"] = "0"
+
+        # A Proton a saját kapcsolóit nézi, a WINEESYNC-et felülírja.
+        if umu_mode:
+            extra["PROTON_NO_ESYNC"] = "1"
+            extra["PROTON_NO_FSYNC"] = "1"
+            extra["PROTON_NO_NTSYNC"] = "1"
 
     # NVIDIA GPU nélküli gépen a PRIME-változók elrontanák az indítást.
     if settings.get("prime_offload") and _has_nvidia_gpu():
@@ -142,8 +211,17 @@ def wine_extra_env(game: dict) -> dict:
         extra["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
         extra["__VK_LAYER_NV_optimus"] = "NVIDIA_only"
 
-    # Saját Wine: a wine, wineserver, winecfg stb. a PATH elejéről indul (a winetricks is).
-    runner_bin = wine_runner_bin(settings)
+    if umu_mode:
+        from apps.core import umu
+
+        extra.update(umu_env(game))
+        # A játék a umu konténerében fut, de a wineserver -w / -k kívülről is eléri a
+        # prefixet, ha a Proton saját wineserver-je fut (2026-12-15-i teszt). A profil
+        # "wine_runner"-e umu alatt nem számít.
+        runner_bin = umu.proton_bin(settings.get("umu_proton"))
+    else:
+        # Saját Wine: a wine, wineserver, winecfg stb. a PATH elejéről indul (a winetricks is).
+        runner_bin = wine_runner_bin(settings)
 
     if runner_bin is not None:
         extra["PATH"] = f"{runner_bin}{os.pathsep}{os.environ.get('PATH', '')}"
@@ -174,6 +252,20 @@ def wine_env_for_game(game: dict) -> dict:
     env = os.environ.copy()
     env["WINEPREFIX"] = str(wine_prefix_path(game))
     env.update(wine_extra_env(game))
+    return env
+
+
+def tool_env_for_game(game: dict) -> dict:
+    """
+    Környezet a kézzel megnyitott eszközökhöz (winecfg, regedit). umu alatt a
+    "runinprefix" mód nem várja meg, hogy a prefixben futó játék kilépjen.
+    """
+
+    env = wine_env_for_game(game)
+
+    if uses_umu(game):
+        env["PROTON_VERB"] = "runinprefix"
+
     return env
 
 
@@ -242,6 +334,117 @@ def _run(
     return process.returncode
 
 
+def _create_wine_prefix(game, env, arch, new_prefix, should_cancel, output, say) -> None:
+    """A prefix létrehozása / frissítése a Wine-nal (wineboot)."""
+
+    # Gecko/Mono telepítő felugró ablakok nélkül; a prefix architektúráját
+    # csak létrehozáskor szabad megadni (meglévő prefixnél hibát okozna).
+    boot_env = dict(env, WINEDLLOVERRIDES="mscoree,mshtml=", WINEDEBUG="-all")
+
+    if new_prefix and arch in ("win32", "win64"):
+        boot_env["WINEARCH"] = arch
+
+    _check_wine_available(env, arch if new_prefix else None)
+
+    say("A Wine-prefix létrehozása...")
+
+    try:
+        code = _run(
+            ["wineboot", "--init"], dict(boot_env, WINEDEBUG="err+all"), 120, should_cancel, output
+        )
+    except OSError as error:
+        logger.warning("Nem sikerült előkészíteni a Wine-prefixet: %s", error)
+        raise WineSetupError(f"A Wine-prefix létrehozása nem sikerült: {error}") from error
+
+    if should_cancel and should_cancel():
+        return
+
+    # A prefix registry-fájljai csak a wineserver kilépésekor íródnak ki.
+    if output:
+        output("[várakozás a Wine-folyamatokra (wineserver -w)]")
+
+    wait_for_prefix_processes(game, timeout=60)
+
+    if should_cancel and should_cancel():
+        return
+
+    if code is None:
+        raise WineSetupError(
+            "A Wine-prefix létrehozása időtúllépés miatt megszakadt (wineboot, 120 mp). "
+            "A részletek a játék Tulajdonságok ablakában, a Naplók fülön vannak."
+        )
+
+    prefix = wine_prefix_path(game)
+
+    if code != 0 or not (prefix / "system.reg").exists():
+        logger.warning("A wineboot hibával állt le (kód: %s), a prefix nem jött létre: %s", code, prefix)
+        raise WineSetupError(
+            f"A Wine-prefix nem jött létre (a wineboot kilépési kódja: {code}).\n\n"
+            "A részletek a játék Tulajdonságok ablakában, a Naplók fülön vannak "
+            "(telepítés közben: Részletek megjelenítése)."
+        )
+
+
+# Az első umu-run letölti a Protont és a Steam Runtime-ot (együtt kb. 1 GB).
+UMU_PREFIX_TIMEOUT = 3600
+
+
+def _create_umu_prefix(game, env, arch, should_cancel, output, say) -> None:
+    """
+    A prefix létrehozása / frissítése a umu-val: a `umu-run ""` a Proton szokásos
+    prefixét készíti el (DXVK, VKD3D, betűkészletek, Wine Mono), és kilép.
+    """
+
+    from apps.core import umu
+
+    if not umu.available():
+        raise WineSetupError(
+            "A játék umu-val (Proton) futna, de a umu-run nem használható.\n\n"
+            + umu.unavailable_reason()
+        )
+
+    if arch == "win32" and output:
+        output("[umu: a Proton-prefix mindig 64 bites, a 32 bites programok is futnak benne]")
+
+    first_run = umu.proton_dir((game.get("wine_settings") or {}).get("umu_proton")) is None
+    say(
+        "A Proton-prefix létrehozása (umu)..."
+        + ("\nAz első alkalommal a umu letölti a Protont és a Steam Runtime-ot "
+           "(kb. 1 GB), ez eltarthat egy ideig." if first_run else "")
+    )
+
+    if output:
+        output(f"[umu: GAMEID={env.get('GAMEID')}]")
+
+    try:
+        code = _run(
+            [*wine_launcher(game), ""], dict(env, WINEDEBUG="err+all"), UMU_PREFIX_TIMEOUT,
+            should_cancel, output,
+        )
+    except OSError as error:
+        raise WineSetupError(f"A umu-run nem indítható: {error}") from error
+
+    if should_cancel and should_cancel():
+        return
+
+    if code is None:
+        raise WineSetupError(
+            "A Proton-prefix létrehozása időtúllépés miatt megszakadt (umu-run). "
+            "A részletek a játék Tulajdonságok ablakában, a Naplók fülön vannak."
+        )
+
+    prefix = wine_prefix_path(game)
+
+    # A `umu-run ""` kilépési kódja 1 (nincs mit futtatni), ezért a prefix meglétét nézzük.
+    if not (prefix / "system.reg").exists():
+        logger.warning("A umu-run után nincs prefix (kód: %s): %s", code, prefix)
+        raise WineSetupError(
+            f"A Proton-prefix nem jött létre (a umu-run kilépési kódja: {code}).\n\n"
+            "A részletek a játék Tulajdonságok ablakában, a Naplók fülön vannak "
+            "(telepítés közben: Részletek megjelenítése)."
+        )
+
+
 def apply_wine_settings(
     game: dict,
     progress: Callable[[str], None] | None = None,
@@ -262,52 +465,24 @@ def apply_wine_settings(
     prefix.mkdir(parents=True, exist_ok=True)
 
     env = wine_env_for_game(game)
-    # Gecko/Mono telepítő felugró ablakok nélkül; a prefix architektúráját
-    # csak létrehozáskor szabad megadni (meglévő prefixnél hibát okozna).
-    boot_env = dict(env, WINEDLLOVERRIDES="mscoree,mshtml=", WINEDEBUG="-all")
     new_prefix = not (prefix / "system.reg").exists()
     arch = settings.get("arch")
+    umu_mode = uses_umu(game)
+    launcher = wine_launcher(game)
 
-    if new_prefix and arch in ("win32", "win64"):
-        boot_env["WINEARCH"] = arch
+    if umu_mode:
+        _create_umu_prefix(game, env, arch, should_cancel, output, say)
 
-    _check_wine_available(env, arch if new_prefix else None)
+        if cancelled():
+            return
 
-    say("A Wine-prefix létrehozása...")
+        # Az első umu-run tölti le a Protont: a PATH (wineserver) csak most állítható be.
+        env = wine_env_for_game(game)
+    else:
+        _create_wine_prefix(game, env, arch, new_prefix, should_cancel, output, say)
 
-    try:
-        code = _run(
-            ["wineboot", "--init"], dict(boot_env, WINEDEBUG="err+all"), 120, should_cancel, output
-        )
-    except OSError as error:
-        logger.warning("Nem sikerült előkészíteni a Wine-prefixet: %s", error)
-        raise WineSetupError(f"A Wine-prefix létrehozása nem sikerült: {error}") from error
-
-    if cancelled():
-        return
-
-    # A prefix registry-fájljai csak a wineserver kilépésekor íródnak ki.
-    if output:
-        output("[várakozás a Wine-folyamatokra (wineserver -w)]")
-
-    wait_for_prefix_processes(game, timeout=60)
-
-    if cancelled():
-        return
-
-    if code is None:
-        raise WineSetupError(
-            "A Wine-prefix létrehozása időtúllépés miatt megszakadt (wineboot, 120 mp). "
-            "A részletek a játék Tulajdonságok ablakában, a Naplók fülön vannak."
-        )
-
-    if code != 0 or not (prefix / "system.reg").exists():
-        logger.warning("A wineboot hibával állt le (kód: %s), a prefix nem jött létre: %s", code, prefix)
-        raise WineSetupError(
-            f"A Wine-prefix nem jött létre (a wineboot kilépési kódja: {code}).\n\n"
-            "A részletek a játék Tulajdonságok ablakában, a Naplók fülön vannak "
-            "(telepítés közben: Részletek megjelenítése)."
-        )
+        if cancelled():
+            return
 
     if new_prefix:
         # A Dokumentumok, Asztal stb. ne a valódi saját mappáidra mutasson: a játék
@@ -319,8 +494,14 @@ def apply_wine_settings(
         if isolated and output:
             output("[elszigetelt mappák a prefixben: " + ", ".join(isolated) + "]")
 
-    say("Windows-verzió beállítása...")
-    _set_windows_version(env, windows_version)
+    # umu alatt az általános profil Windows 7-e helyett a Proton alapértelmezése (Windows 10)
+    # marad: csak a játékra szabott profil / kézi beállítás vált Windows-verziót.
+    generic = settings.get("profile", DEFAULT_PROFILE) == DEFAULT_PROFILE
+    skip_version = umu_mode and generic and windows_version == DEFAULT_WINDOWS_VERSION
+
+    if not skip_version:
+        say("Windows-verzió beállítása...")
+        _set_windows_version(env, windows_version, launcher)
 
     for entry in settings.get("registry") or []:
         key, name = entry.get("key"), entry.get("name")
@@ -329,9 +510,9 @@ def apply_wine_settings(
             continue
 
         _run(
-            ["wine", "reg", "add", key, "/v", str(name), "/t",
+            [*launcher, "reg", "add", key, "/v", str(name), "/t",
              entry.get("type", "REG_SZ"), "/d", str(entry.get("value", "")), "/f"],
-            dict(env, WINEDEBUG="-all"), 60, should_cancel, output,
+            dict(env, WINEDEBUG="-all"), 120, should_cancel, output,
         )
 
     for relative, content in (settings.get("files") or {}).items():
@@ -361,7 +542,8 @@ def apply_wine_settings(
     # hogy annak .NET-függő komponensei is lássák. Hiba esetén a többi lépés folytatódik.
     mono_error: str | None = None
 
-    if settings.get("wine_mono") and not cancelled():
+    # A Proton a saját Wine Mono-ját már a prefix létrehozásakor feltelepíti.
+    if settings.get("wine_mono") and not umu_mode and not cancelled():
         from apps.core import wine_mono
 
         if not wine_mono.is_installed(prefix):
@@ -394,13 +576,27 @@ def apply_wine_settings(
 
     verbs = [str(verb) for verb in settings.get("winetricks") or []]
 
+    if umu_mode:
+        from apps.core.umu import PROTON_BUILTIN_VERBS
+
+        skipped = [verb for verb in verbs if verb.lower() in PROTON_BUILTIN_VERBS]
+        verbs = [verb for verb in verbs if verb.lower() not in PROTON_BUILTIN_VERBS]
+
+        if skipped and output:
+            output("[a Proton már tartalmazza, kihagyva: " + ", ".join(skipped) + "]")
+
     if verbs and not cancelled():
         verbs = _known_winetricks_verbs(verbs)
 
     if verbs and not cancelled():
-        if shutil.which("winetricks") is None:
+        # umu alatt a Proton saját winetricks-e fut (a protonfixes mappájából, a -q-t a umu teszi hozzá).
+        if umu_mode:
+            winetricks = [*launcher, "winetricks"]
+        elif shutil.which("winetricks") is None:
             logger.warning("A winetricks nincs telepítve, a komponensek kimaradtak: %s", verbs)
             raise RuntimeError("A winetricks nincs telepítve, ezért a profil komponensei kimaradtak.")
+        else:
+            winetricks = ["winetricks", "-q"]
 
         # Komponensenként külön futtatjuk: egyetlen hibás komponens (pl. a vcrun2012
         # 64 bites telepítője Wine 10 alatt) ne állítsa meg az utána következőket.
@@ -411,7 +607,7 @@ def apply_wine_settings(
                 break
 
             say(f"Komponens telepítése ({number}/{len(verbs)}): {verb}\nEz percekig is eltarthat.")
-            code = _run(["winetricks", "-q", verb], env, 1800, should_cancel, output)
+            code = _run([*winetricks, verb], env, 1800, should_cancel, output)
 
             if code not in (0, None):
                 failed.append(verb)
@@ -424,7 +620,8 @@ def apply_wine_settings(
                 "Egyes winetricks-komponensek nem települtek: " + ", ".join(failed) + ". "
                 + ("A többi települt, a prefix használható. " if len(failed) < len(verbs) else "")
                 + "Kézzel pótolható: "
-                "winetricks -q <komponens> (a játék WINEPREFIX-ével)."
+                + ("umu-run winetricks <komponens>" if umu_mode else "winetricks -q <komponens>")
+                + " (a játék WINEPREFIX-ével)."
                 + (f"\n\n{mono_error}" if mono_error else "")
             )
 
@@ -501,15 +698,17 @@ def _known_winetricks_verbs(verbs: list[str]) -> list[str]:
     return [verb for verb in verbs if verb in known]
 
 
-def _set_windows_version(env: dict, windows_version: str) -> None:
+def _set_windows_version(env: dict, windows_version: str, launcher: list[str] | None = None) -> None:
+    """A prefix Windows-verziója; a launcher ["wine"] vagy ["umu-run"] (lásd wine_launcher)."""
+
     for flag in ("-v", "/v"):
         try:
             result = subprocess.run(
-                ["winecfg", flag, windows_version],
+                [*(launcher or ["wine"]), "winecfg", flag, windows_version],
                 env=env,
                 check=False,
                 capture_output=True,
-                timeout=60,
+                timeout=120,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             logger.warning("Nem sikerült beállítani a Windows-kompatibilitási módot: %s", error)
@@ -588,23 +787,26 @@ def gamescope_prefix(settings: dict) -> list[str]:
 # A gamescope addig fut, amíg a gyerekfolyamatai élnek. A játék kilépése után a prefix
 # wineserver-je / winedevice.exe-je még életben marad, ezért a gamescope-ablak
 # "nem válaszol" állapotban beragadna. Ezért a játék után leállítjuk a prefix Wine-folyamatait.
-_GAMESCOPE_CHILD_SCRIPT = 'wine "$1"; wineserver -k'
+# umu alatt a wineserver a PATH-ban lévő Proton-wineserver (lásd wine_extra_env).
+def _gamescope_child_script(launcher: list[str]) -> str:
+    return f'{shlex.join(launcher)} "$1"; wineserver -k'
 
 
 def build_wine_command(game: dict, executable_path: str) -> list[str]:
     settings = game.get("wine_settings") or default_wine_settings()
     resolution = settings.get("resolution", DEFAULT_RESOLUTION)
     scaler = gamescope_prefix(settings)
+    launcher = wine_launcher(game)
 
     if settings.get("fullscreen"):
         # Virtuális asztal nélkül: a játék a saját teljes képernyős módját használja.
         if scaler:
-            return [*scaler, "sh", "-c", _GAMESCOPE_CHILD_SCRIPT, "sh", executable_path]
+            return [*scaler, "sh", "-c", _gamescope_child_script(launcher), "sh", executable_path]
 
-        return ["wine", executable_path]
+        return [*launcher, executable_path]
 
     return [
-        "wine",
+        *launcher,
         "explorer",
         f"/desktop=retro-game-launcher,{resolution}",
         executable_path,
@@ -615,19 +817,21 @@ def build_wine_exec_string(game: dict, executable_path: str, quote) -> str:
     settings = game.get("wine_settings") or default_wine_settings()
     resolution = settings.get("resolution", DEFAULT_RESOLUTION)
     prefix = wine_prefix_path(game)
+    launcher_list = wine_launcher(game)
+    launcher = " ".join(quote(part) for part in launcher_list)
 
     scaler = " ".join(gamescope_prefix(settings))
     scaler = f"{scaler} " if scaler else ""
 
     if settings.get("fullscreen") and scaler:
         # A .desktop Exec idézőjelezésében a $ jelet külön kell escape-elni.
-        script = quote(_GAMESCOPE_CHILD_SCRIPT).replace("$", "\\\\$")
+        script = quote(_gamescope_child_script(launcher_list)).replace("$", "\\\\$")
         command = f"{scaler}sh -c {script} sh {quote(executable_path)}"
     elif settings.get("fullscreen"):
-        command = f"wine {quote(executable_path)}"
+        command = f"{launcher} {quote(executable_path)}"
     else:
         command = (
-            f"wine explorer /desktop=retro-game-launcher,{resolution} "
+            f"{launcher} explorer /desktop=retro-game-launcher,{resolution} "
             f"{quote(executable_path)}"
         )
 
@@ -663,7 +867,7 @@ def mark_drive_as_cdrom(game: dict, letter: str = "r") -> None:
 
     try:
         subprocess.run(
-            ["wine", "reg", "add", r"HKLM\Software\Wine\Drives", "/v", f"{letter}:",
+            [*wine_launcher(game), "reg", "add", r"HKLM\Software\Wine\Drives", "/v", f"{letter}:",
              "/t", "REG_SZ", "/d", "cdrom", "/f"],
             env=dict(wine_env_for_game(game), WINEDEBUG="-all"),
             check=False,
@@ -687,7 +891,7 @@ def start_wine_installer(game: dict, installer_path: str) -> subprocess.Popen:
     """
 
     return subprocess.Popen(
-        ["wine", installer_path],
+        [*wine_launcher(game), installer_path],
         env=wine_env_for_game(game),
         cwd=str(Path(installer_path).parent),
     )
@@ -699,7 +903,17 @@ _SYSTEM_PROCESSES = {
     "services.exe", "winedevice.exe", "plugplay.exe", "explorer.exe", "svchost.exe",
     "rpcss.exe", "conhost.exe", "winemenubuilder.exe", "start.exe", "tabtip.exe",
     "wineboot.exe", "mscorsvw.exe",
+    # Proton: a steam.exe indítja a programot, a xalia.exe az akadálymentesítési segédje.
+    "steam.exe", "xalia.exe",
 }
+
+# A umu / Steam Runtime Unix-oldali folyamatai: a WINEPREFIX-et ők is öröklik.
+_UMU_HELPER_PROCESSES = {"python3", "python", "umu-run", "bwrap", "reaper", "gamescopereaper"}
+_UMU_HELPER_PREFIXES = ("steam-runtime", "pressure-vessel", "pv-", "srt-")
+
+
+def _is_helper_process(lowered_name: str) -> bool:
+    return lowered_name in _UMU_HELPER_PROCESSES or lowered_name.startswith(_UMU_HELPER_PREFIXES)
 
 
 def _process_prefix(pid_dir: Path) -> str | None:
@@ -751,7 +965,7 @@ def prefix_user_processes(game: dict) -> list[str]:
         if lowered.startswith("wine") and not lowered.endswith(".exe"):
             continue
 
-        if name and lowered not in _SYSTEM_PROCESSES:
+        if name and lowered not in _SYSTEM_PROCESSES and not _is_helper_process(lowered):
             names.append(name)
 
     return sorted(set(names), key=str.lower)

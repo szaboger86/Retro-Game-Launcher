@@ -87,6 +87,7 @@ Az asztali ikonok a felhasználó asztalára kerülnek, ha a játék hozzáadás
 - Linux asztali környezet
 - DOSBox DOS-os játékokhoz
 - Wine Windowsos játékokhoz
+- umu-launcher (ajánlott): az új Windowsos játékok ezzel, a Protonnal futnak (lásd `docs/UMU_TAPASZTALATOK.md`)
 
 ## Virtuális környezet telepítése
 

@@ -21,8 +21,15 @@ Támogatott kulcsok (mind elhagyható):
   registry         [{"key": "HKCU\\...", "name": "...", "value": "...", "type": "REG_SZ"}]
   env              extra környezeti változók
   files            {"drive_c-hez viszonyított útvonal": "tartalom"}
+  umu              a futtató (apps/core/umu.py): nincs megadva = automatikus (új prefix umu-val,
+                   ha a umu-launcher működik; a Wine-os prefix Wine-nal marad), True = umu
+                   (Proton), False = Wine (kivétel, ha a játék Protonnal nem megy)
+  umu_game_id      a umu-adatbázis azonosítója (pl. "umu-17300"); nélküle a launcher a név /
+                   indítófájl alapján keresi ki, ennek alapján fut a protonfixes
+  umu_proton       rögzített Proton (mappanév a ~/.local/share/Steam/compatibilitytools.d
+                   alatt, vagy abszolút útvonal); nélküle a umu a legfrissebb UMU-Protont használja
   wine_runner      a Wine mappája (név a ~/Games/runners alatt, vagy abszolút útvonal);
-                   nélküle a rendszer Wine-ja fut
+                   nélküle a rendszer Wine-ja fut (umu alatt nem számít)
   keep_paths       a prefix felhasználói mappájához (drive_c/users/<név>) viszonyított fájlok /
                    mappák, amik a "Játéklista mentése" exportba kerülnek és új prefixbe
                    visszamásolódnak (pl. game.cfg: felbontás)

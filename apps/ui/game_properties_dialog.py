@@ -29,7 +29,12 @@ from PySide6.QtWidgets import (
 from apps.core import crack_installer, game_logs, prefix_isolation
 from apps.core.game_store import is_demo, set_demo
 from apps.core.wine_game_finder import find_game_candidates
-from apps.core.wine_settings import game_slug, wine_env_for_game, wine_prefix_path
+from apps.core.wine_settings import (
+    game_slug,
+    tool_env_for_game,
+    wine_launcher,
+    wine_prefix_path,
+)
 from apps.ui.crack_dialog import CrackCopyDialog
 from apps.ui.game_discs_tab import GameDiscsTab
 from apps.ui.game_exe_picker import choose_game_exe
@@ -197,6 +202,7 @@ class GamePropertiesDialog(QDialog):
         if self._is_wine:
             self.wine_editor = WineSettingsEditor()
             self.wine_editor.load(dict(game.get("wine_settings") or {}))
+            self.wine_editor.show_game_info(game)
 
             self.prefix_label = QLabel(
                 f"Wine-prefix (itt van a telepített játék):\n{wine_prefix_path(game)}"
@@ -812,7 +818,10 @@ class GamePropertiesDialog(QDialog):
             return
 
         try:
-            subprocess.Popen(["winecfg"], env=wine_env_for_game(self._original_game))
+            subprocess.Popen(
+                [*wine_launcher(self._original_game), "winecfg"],
+                env=tool_env_for_game(self._original_game),
+            )
         except OSError as error:
             QMessageBox.warning(
                 self, "Wine-konfiguráció", f"A winecfg nem indítható (a Wine telepítve van?):\n\n{error}"

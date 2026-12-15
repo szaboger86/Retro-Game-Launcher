@@ -64,6 +64,12 @@ _IGNORED_DIRS = (
     "program files (x86)/wine",
     "users",
     "programdata",
+    # A Proton (umu) saját mappái.
+    "program files/steam",
+    "program files (x86)/steam",
+    "vrclient",
+    "openxr",
+    "proton_shortcuts",
 )
 
 

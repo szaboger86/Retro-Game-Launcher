@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPlainTextEdit,
     QVBoxLayout,
     QWidget,
@@ -39,6 +40,13 @@ ARCHITECTURES = [
 
 from apps.core.display_session import GAMESCOPE_WAYLAND_ONLY
 
+# A "umu" kulcs értéke: None = automatikus, True = umu (Proton), False = Wine.
+LAUNCHERS = [
+    ("auto", "Automatikus (umu, ha telepítve van)"),
+    ("umu", "umu (Proton)"),
+    ("wine", "Wine"),
+]
+
 RESOLUTIONS = ["auto", "640x400", "640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080"]
 
 
@@ -63,12 +71,35 @@ class WineSettingsEditor(QWidget):
         for value, label in WINDOWS_VERSIONS:
             self.windows_combo.addItem(label, value)
 
+        self.launcher_combo = QComboBox()
+
+        for value, label in LAUNCHERS:
+            self.launcher_combo.addItem(label, value)
+
+        self.launcher_combo.setToolTip(
+            "Automatikus: az új játék umu-val (Proton) fut, ha a umu-launcher telepítve van; "
+            "a régi, Wine-nal létrehozott prefixek Wine-nal futnak tovább.\n"
+            "A váltás a meglévő prefixet nem alakítja át: a Wine-os prefixet a Proton "
+            "az első indításkor frissíti, visszafelé ez nem működik."
+        )
+
+        self.game_id_edit = QLineEdit()
+        self.game_id_edit.setPlaceholderText("automatikus (a umu-adatbázisból)")
+        self.game_id_edit.setToolTip(
+            "A umu-adatbázis azonosítója (pl. umu-17300). Ez alapján alkalmazza a Proton a "
+            "játék saját javításait (protonfixes). Üresen a launcher a név / indítófájl "
+            "alapján keresi ki."
+        )
+
         self.arch_combo = QComboBox()
 
         for value, label in ARCHITECTURES:
             self.arch_combo.addItem(label, value)
 
-        arch_note = QLabel("A prefix architektúrája csak a létrehozáskor számít.")
+        arch_note = QLabel(
+            "A prefix architektúrája csak a létrehozáskor számít (Wine-nal; a Proton-prefix "
+            "mindig 64 bites)."
+        )
         arch_note.setWordWrap(True)
 
         self.fullscreen_check = QCheckBox("Teljes képernyő (virtuális asztal nélkül)")
@@ -118,6 +149,8 @@ class WineSettingsEditor(QWidget):
 
         basics = QGroupBox("Alap")
         basics_form = QFormLayout(basics)
+        basics_form.addRow("Futtató:", self.launcher_combo)
+        basics_form.addRow("umu GAMEID:", self.game_id_edit)
         basics_form.addRow("Windows-verzió:", self.windows_combo)
         basics_form.addRow("Prefix:", self.arch_combo)
         basics_form.addRow("", arch_note)
@@ -184,6 +217,12 @@ class WineSettingsEditor(QWidget):
             index = self.windows_combo.count() - 1
 
         self.windows_combo.setCurrentIndex(index)
+
+        choice = settings.get("umu")
+        launcher = "auto" if choice is None else ("umu" if choice else "wine")
+        self.launcher_combo.setCurrentIndex(max(0, self.launcher_combo.findData(launcher)))
+        self.game_id_edit.setText(str(settings.get("umu_game_id") or ""))
+
         self.arch_combo.setCurrentIndex(max(0, self.arch_combo.findData(settings.get("arch", ""))))
 
         self.fullscreen_check.setChecked(bool(settings.get("fullscreen")))
@@ -212,6 +251,20 @@ class WineSettingsEditor(QWidget):
 
         self.keep_edit.setPlainText("\n".join(self._keep_paths_default()))
 
+    def show_game_info(self, game: dict) -> None:
+        """A játék tényleges futtatója és az automatikusan talált GAMEID (tájékoztatás)."""
+
+        from apps.core import umu
+        from apps.core.wine_settings import uses_umu
+
+        found = umu.lookup_game_id(str(game.get("name", "")), game.get("executable_path"))
+        self.game_id_edit.setPlaceholderText(f"automatikus: {found}")
+
+        current = "umu (Proton)" if uses_umu(game) else "Wine"
+        self.launcher_combo.setToolTip(
+            f"Most ezzel fut: {current}.\n\n" + self.launcher_combo.toolTip()
+        )
+
     def _keep_paths_default(self) -> list:
         settings = self._base
 
@@ -229,6 +282,20 @@ class WineSettingsEditor(QWidget):
         result = copy.deepcopy(self._base)
 
         result["windows_version"] = self.windows_combo.currentData()
+
+        launcher = self.launcher_combo.currentData()
+
+        if launcher == "auto":
+            result.pop("umu", None)
+        else:
+            result["umu"] = launcher == "umu"
+
+        game_id = self.game_id_edit.text().strip()
+
+        if game_id:
+            result["umu_game_id"] = game_id
+        else:
+            result.pop("umu_game_id", None)
         result["fullscreen"] = self.fullscreen_check.isChecked()
         if not self.gamescope_check.isChecked():
             result["gamescope"] = False
