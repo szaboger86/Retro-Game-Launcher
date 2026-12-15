@@ -340,6 +340,16 @@ class MainWindow(QMainWindow):
 
 
 
+    # Hangkimenet felszabadítása (Eszközök menü):
+    def _show_audio_release(self):
+        """
+        A hangkimenetet foglaló programok listája és bezárása.
+        """
+
+        from apps.ui.audio_release_dialog import show_audio_release
+
+        show_audio_release(self)
+
     # Névjegy:
     def _show_about(self):
         """

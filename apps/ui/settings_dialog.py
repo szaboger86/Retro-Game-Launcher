@@ -334,9 +334,34 @@ class SettingsDialog(QDialog):
         )
         gain_note.setWordWrap(True)
 
+        # „MIDI csak játék közben”: a futva maradt FluidSynth foglalja a hangkimenetet (pl.
+        # a HDMI-s Soundbart), és egy azt közvetlenül megnyitó lejátszó (mpv) néma marad.
+        self.midi_only_playing_check = QCheckBox(
+            "MIDI csak játék közben (a játék indításakor elindul, kilépéskor leáll)"
+        )
+        self.midi_only_playing_check.setToolTip(
+            "A játék után futva maradt MIDI-szintetizátor foglalva tartja a hangkimenetet "
+            "(pl. a Soundbart), és egy azt közvetlenül használó program – pl. az mpv – "
+            "hang nélkül marad. Bekapcsolva a launcher a játék kilépésekor leállítja."
+        )
+        self.midi_only_playing_check.setChecked(bool(self._settings.get("midi_only_while_playing", True)))
+
+        self._initial_autostart = midi_service.autostart_enabled()
+        self.midi_no_autostart_check = QCheckBox(
+            "A MIDI-szolgáltatás ne induljon el bejelentkezéskor"
+        )
+        self.midi_no_autostart_check.setToolTip(
+            "A rendszer FluidSynth-szolgáltatása (systemctl --user enable/disable fluidsynth). "
+            "Ha bejelentkezéskor elindul, az első játékig foglalhatja a hangkimenetet."
+        )
+        self.midi_no_autostart_check.setChecked(not self._initial_autostart)
+        self.midi_no_autostart_check.setEnabled(midi_service.is_installed())
+
         midi_box = QGroupBox("MIDI")
         midi_layout = QVBoxLayout(midi_box)
         midi_layout.addWidget(self.midi_status_label)
+        midi_layout.addWidget(self.midi_only_playing_check)
+        midi_layout.addWidget(self.midi_no_autostart_check)
         midi_layout.addLayout(soundfont_row)
         midi_layout.addLayout(gain_row)
         midi_layout.addWidget(gain_note)
@@ -522,7 +547,20 @@ class SettingsDialog(QDialog):
         soundfont = str(self.midi_soundfont_combo.currentData() or "")
         self._settings["midi_gain"] = gain
         self._settings["midi_soundfont"] = soundfont
+        self._settings["midi_only_while_playing"] = self.midi_only_playing_check.isChecked()
         save_settings(self._settings)
+
+        want_autostart = not self.midi_no_autostart_check.isChecked()
+
+        if (
+            self.midi_no_autostart_check.isEnabled()
+            and want_autostart != self._initial_autostart
+            and not midi_service.set_autostart(want_autostart)
+        ):
+            QMessageBox.warning(
+                self, "MIDI-szolgáltatás",
+                "A bejelentkezéskori indulás módosítása nem sikerült (lásd a naplót).",
+            )
         apply_log_settings(self._settings)
 
         # A ténylegesen érvényes értékekkel hasonlít: a Debian-szolgáltatás -g nélkül 0.2-n szól,

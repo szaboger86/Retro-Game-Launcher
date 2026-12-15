@@ -6,11 +6,17 @@ játék összeomlik, a lenyomva maradt hangjegyek "Note Off" üzenete nem jut el
 FluidSynth-hez. A lecsengő hangmintájú hangkészletnél (FluidR3) ez nem hallatszik,
 a kitartott, ismétlődő mintájúnál (pl. TimGM6mb) a hang végtelenül szól (2026-11-20).
 
-Külön folyamatként fut (python3 midi_reset.py --wait-pid <pid>): megvárja, hogy a
+Külön folyamatként fut (python3 midi_reset.py --wait-pid <pid> [--prefix <mappa>]
+[--stop-after]): megvárja, hogy a
 játék folyamata kilépjen, majd a FluidSynth ALSA-portjára mind a 16 csatornán
 elküldi: kitartó pedál fel (CC64), minden hang ki (CC120, CC123), vezérlők
 alaphelyzetbe (CC121). Így a launcher bezárása után is működik. Szándékosan nem
 importál semmit az apps csomagból.
+
+--stop-after: utána le is állítja a FluidSynth-et („MIDI csak játék közben”), ha
+nem fut más, a launcherből indított játék. A futva maradt FluidSynth ugyanis a
+hangkimenetet (pl. a HDMI-n lévő Soundbart) foglalva tartaná, és egy azt
+közvetlenül (ALSA) megnyitó lejátszó – pl. az mpv – néma maradna (2026-12-06).
 """
 
 from __future__ import annotations
@@ -140,14 +146,75 @@ def wait_for_exit(pid: int, prefix: str | None = None) -> None:
         known = current
 
 
+def wait_for_prefix_idle(prefix: str, poll: float = 2.0) -> None:
+    """Megvárja, hogy a prefixben ne fusson több (nem rendszer) Windows-program: az
+    indító folyamat (pl. wine start) előbb kiléphet, mint maga a játék."""
+
+    while prefix_programs(prefix):
+        time.sleep(poll)
+
+
+def other_watchers() -> bool:
+    """Fut-e másik ilyen figyelő (egy másik, még futó játéké)."""
+
+    own = os.getpid()
+
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or int(entry) == own:
+            continue
+
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as handle:
+                args = handle.read().split(b"\0")
+        except OSError:
+            continue
+
+        if any(arg.endswith(b"midi_reset.py") for arg in args) and b"--wait-pid" in args:
+            return True
+
+    return False
+
+
+def stop_fluidsynth() -> bool:
+    """A FluidSynth leállítása: a rendszer szolgáltatását systemctl-lel, a többit jelzéssel
+    (a SIGTERM-re gyakran nem reagál, ezért szükség esetén SIGKILL)."""
+
+    if shutil.which("systemctl"):
+        subprocess.run(["systemctl", "--user", "stop", "fluidsynth.service"],
+                       capture_output=True, timeout=30, check=False)
+
+    for signal_name in ("-TERM", "-KILL"):
+        subprocess.run(["pkill", signal_name, "-x", "fluidsynth"], capture_output=True, check=False)
+
+        for _ in range(20):
+            if subprocess.run(["pgrep", "-x", "fluidsynth"], check=False, capture_output=True).returncode != 0:
+                return True
+            time.sleep(0.1)
+
+    return False
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) >= 3 and argv[1] == "--wait-pid" and argv[2].isdigit():
-        prefix = argv[4] if len(argv) >= 5 and argv[3] == "--prefix" else None
-        wait_for_exit(int(argv[2]), prefix)
+    args = argv[1:]
+    stop_after = "--stop-after" in args
+    pid = args[args.index("--wait-pid") + 1] if "--wait-pid" in args[:-1] else None
+    prefix = args[args.index("--prefix") + 1] if "--prefix" in args[:-1] else None
+
+    if pid is not None and pid.isdigit():
+        wait_for_exit(int(pid), prefix)
         # A gamescope / Wine leállása után még kiküldhet pár üzenetet.
         time.sleep(1)
 
-    return 0 if reset_all() else 1
+    sent = reset_all()
+
+    if stop_after:
+        if prefix:
+            wait_for_prefix_idle(prefix)
+
+        if not other_watchers():
+            stop_fluidsynth()
+
+    return 0 if sent else 1
 
 
 if __name__ == "__main__":

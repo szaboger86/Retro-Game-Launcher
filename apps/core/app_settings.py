@@ -37,6 +37,9 @@ DEFAULT_SETTINGS = {
     "midi_gain": 1.0,
     # A MIDI hangkészlete (SoundFont .sf2/.sf3); üres: a rendszer alapértelmezettje.
     "midi_soundfont": "",
+    # A MIDI csak játék közben fusson: indításkor elindul, a játék kilépésekor leáll. Így a
+    # hangkimenetet (pl. HDMI-Soundbar) nem foglalja tovább, és az mpv megnyithatja (2026-12-06).
+    "midi_only_while_playing": True,
 }
 
 

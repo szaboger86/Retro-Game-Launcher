@@ -135,11 +135,54 @@ def start() -> bool:
     return False
 
 
+def ensure_running_for_game() -> bool:
+    """Játék indítása előtt: ha telepítve van, de nem fut, elindítja (a launcher saját
+    példányát). Igaz, ha fut."""
+
+    if is_running():
+        return True
+
+    if not is_installed():
+        return False
+
+    started = start()
+    logger.info("MIDI játékhoz indítva: %s", "sikerült" if started else "NEM sikerült")
+    return started
+
+
+def autostart_enabled() -> bool:
+    """Igaz, ha a rendszer FluidSynth-szolgáltatása bejelentkezéskor magától elindul."""
+
+    result = _systemctl("is-enabled", SERVICE)
+    return result is not None and result.stdout.strip() == "enabled"
+
+
+def set_autostart(enabled: bool) -> bool:
+    """A szolgáltatás bejelentkezéskori indulásának be- / kikapcsolása (a futó példányt
+    nem érinti). Igaz, ha sikerült."""
+
+    result = _systemctl("enable" if enabled else "disable", SERVICE)
+    ok = result is not None and result.returncode == 0
+
+    if ok:
+        logger.info("FluidSynth automatikus indulása bejelentkezéskor: %s", "be" if enabled else "ki")
+    else:
+        logger.warning("A FluidSynth automatikus indulásának módosítása nem sikerült: %s",
+                       result.stderr.strip() if result is not None else "nincs systemctl")
+
+    return ok
+
+
 def stop() -> bool:
     """
     Leállítja a szintetizátort. A FluidSynth a sima leállító jelzésre (SIGTERM)
     gyakran nem reagál, ezért kényszerítve (SIGKILL) fejezzük be, ha kell.
+    Ha a rendszer szolgáltatásaként fut, előbb azt állítjuk le (systemctl), hogy
+    rendben, „leállítva” állapotba kerüljön.
     """
+
+    if service_active():
+        _systemctl("stop", SERVICE)
 
     for signal_name in ("-TERM", "-KILL"):
         subprocess.run(["pkill", signal_name, "-x", "fluidsynth"], capture_output=True)
