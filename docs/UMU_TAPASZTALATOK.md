@@ -47,6 +47,33 @@ megoldást írja ki (`apps/core/umu.py`, `PYZSTD_HINT`).
 - A umu-adatbázisban a Crysis azonosítója `umu-17300`. A Proton ehhez nem ad külön
   javítást (protonfixes), tehát a sima Proton is elég.
 
+### Első teszt az RGL-ből (2026-12-16, `dev-data`)
+
+- Telepítés ISO-ról, umu-val: a prefix Proton-prefix lett (`UMU-Proton-11.0`, GAMEID `umu-17300`),
+  a `vcrun2005` / `vcrun2013` hibátlanul felment, a `dxvk`-t a Proton miatt kihagyta.
+- A prefix létrehozásának napló szerinti `kilépési kód: 1` + „ShellExecuteEx hiba: Fájl nem
+  található” **ártalmatlan**: a `umu-run ""` üres programot kap. A prefix ettől elkészül.
+  Az `amdxcffx64.dll` másolási hibája szintén ártalmatlan.
+- A profil `Bin64/Crysis.exe` indítója (crackkel is) **„Could not launch main application!”**
+  hibát adott: ugyanaz, mint a Wine 11-es dw-protonnál (`CRYSIS_WINE_TAPASZTALATOK.md`, 5.).
+  Ugyanez jó munkakönyvtárral (`Bin64`) is: a `Game.log` el sem indul.
+- A `Bin64/Crysis64.exe` közvetlenül **egyszer** eljutott a főmenüig, utána minden indítás
+  (13 próba) az `Initializing AI System` sornál állt le, 143-as kóddal. Ugyanez a minta, mint a
+  2026-11-13-i LOQ-teszten a Debian Wine 10.0-val (`CRYSIS_WINE_TAPASZTALATOK.md`, 5.).
+- **Az ok (PROTON_LOG=1, +seh):** a `CrySystem.dll` egy `atof` után `EXCEPTION_FLT_INEXACT_RESULT`
+  (`c000008f`) kivételt kap, mert az `mxcsr` `0x1fa0` helyett `0x0120`: a lebegőpontos kivételek
+  maszkja le van véve, így a hétköznapi kerekítés is összeomlást okoz. Az `mxcsr` a
+  `CryNetwork` és az összeomlás között változik meg. Közvetlenül előtte töltődik be és távozik a
+  `Bin64/b64.dll` (obfuszkált, registry-t író DLL, valószínűleg a másolásvédelem része).
+  A játék saját `sys_float_exceptions` kapcsolója alapból 0 (mindent maszkol), tehát nem ez okozza.
+- **Nem segített:** `Shaders`, `game.cfg`, `Profiles` vagy az egész `My Games/Crysis` félretétele;
+  a sync-kikapcsolás nélkül; `WINE_CPU_TOPOLOGY=4`; `system.cfg`-ben `sys_float_exceptions = 0`;
+  a dw-proton 11.0-14 (`PROTONPATH`) a UMU-Proton helyett.
+- **Következtetés:** a crackelt `Crysis.exe` indító megkerüli a másolásvédelmet, de Proton alatt
+  nem indul; a `Crysis64.exe` elindul, de a védelem elrontja az `mxcsr`-t. A LOQ-n eddig
+  egyedül a Wine 10.8-staging + `Bin64/Crysis.exe` működött.
+- **Döntés:** a Crysis-profil `"umu": False`, a játék a Wine 10.8-staging-gel fut tovább.
+
 ---
 
 ## 3. Mérések egy ideiglenes prefixszel (2026-12-15)
@@ -133,10 +160,9 @@ nem volt szükség.
 
 ## 5. Nyitott kérdések / teendők
 
-- [ ] **Valódi játék teljes körben az RGL-ből:** felvétel, telepítés ISO-ról, indítás. Eddig
-      csak ideiglenes prefixszel és a Jegyzettömbbel teszteltük, plusz a Crysist kézzel a umu-val.
-- [ ] **Crysis-profil umu alatt:** a profil `winxp64`-et, `vcrun2005`/`vcrun2013`-at és esync/fsync
-      kikapcsolást kér. Kérdés, hogy a Protonnal ezek kellenek-e még, vagy a profil egyszerűsíthető.
+- [ ] **Valódi játék teljes körben az RGL-ből:** a Crysis telepítése ISO-ról umu-val működik,
+      az indítása nem megbízható (2026-12-16, lásd 2.).
+- [x] **Crysis-profil umu alatt:** nem megy, a profil `"umu": False` lett (2026-12-16, lásd 2.).
 - [ ] **32 bites profilok** (DCCD002, Harry Potter, Red Alert): Proton alatt a prefix 64 bites.
       Ki kell próbálni őket, és ha nem mennek, a profilba `"umu": False` kerül.
 - [ ] **gamescope + umu** és a **virtuális asztal** megjelenése még nincs képernyőn ellenőrizve.

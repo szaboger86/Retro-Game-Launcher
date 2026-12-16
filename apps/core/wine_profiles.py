@@ -243,6 +243,10 @@ PROFILES: dict[str, dict] = {
             "resolution": "1920x1080",
             "fullscreen": True,
             "arch": "win64",
+            # Proton (umu) alatt nem indul megbízhatóan: a Crysis.exe indító „Could not launch
+            # main application!”, a Crysis64.exe pedig a másolásvédelem után elrontott mxcsr
+            # miatt az AI System-nél kilép (2026-12-16, docs/UMU_TAPASZTALATOK.md, 2.).
+            "umu": False,
             # A rendszer Wine-ja (Debian 10.0) mellett a játék az "Initializing AI System"
             # lépésnél rendszeresen kilép (143-as kód), a 10.8-staging-gel működik.
             # A tools/crysis-wine-teszt.sh tölti le a ~/Games/runners alá.
