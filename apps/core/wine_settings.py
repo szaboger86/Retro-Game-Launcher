@@ -80,7 +80,9 @@ def uses_umu(game: dict) -> bool:
     - A profil / játék "umu" kulcsa: False = mindig Wine (kivétel), True = mindig umu.
     - Meglévő prefixnél az számít, mi hozta létre: a Wine-nal készült prefix Wine-nal
       fut tovább (a Proton átalakítaná), a Proton-prefix umu-val.
-    - Új prefixnél: umu, ha telepítve van és működik; különben a Wine a tartalék.
+    - Új prefixnél: Wine. A umu opcionális, csak a "umu": True kéri (2026-12-16: a
+      játékok többsége régi, DirectDraw-os / 32 bites, ezeknél a Proton nem segít,
+      a Crysis pedig vele nem is indult, docs/UMU_TAPASZTALATOK.md).
     """
 
     from apps.core import umu
@@ -95,7 +97,7 @@ def uses_umu(game: dict) -> bool:
     if (prefix / "system.reg").exists():
         return umu.is_proton_prefix(prefix) or choice is True
 
-    return choice is True or umu.available()
+    return choice is True
 
 
 def wine_launcher(game: dict) -> list[str]:

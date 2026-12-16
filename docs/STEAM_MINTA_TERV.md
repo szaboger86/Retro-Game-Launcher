@@ -140,3 +140,8 @@ javításait hozza Steam nélkül:
 
 A Proton-verziót a umu frissíti (mint a Steam). Ha egy játéknak egy adott verzió kell, a
 `umu_proton` kulccsal rögzíthető. Részletek, mérések, teendők: `UMU_TAPASZTALATOK.md`.
+
+**Módosítás (2026-12-16): a umu opcionális lett.** Az új játékok Wine-nal futnak, a umu-t a
+`"umu": True` (vagy a Futtató = „umu (Proton)”) kéri. Ok: a gyűjtemény főleg régi,
+DirectDraw-os / 32 bites játék, ezeknél a Proton nem segít, a Crysis pedig vele nem indult
+(`UMU_TAPASZTALATOK.md`, 2. és 4.1).

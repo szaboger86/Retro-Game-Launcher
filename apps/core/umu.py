@@ -12,8 +12,8 @@ követi (docs/STEAM_MINTA_TERV.md): a Wine-verziót, a DXVK-t és a játékonké
   "umu-default" (javítás nélkül, sima Proton).
 - A prefixet a umu hozza létre (`umu-run ""`), a prefix gyökerében "pfx" link mutat önmagára.
 
-A Wine-os út (rendszer-Wine / ~/Games/runners) tartalék marad: a régi, Wine-nal létrehozott
-prefixek azzal indulnak tovább, és ha a umu nincs telepítve vagy nem működik.
+A umu opcionális (2026-12-16 óta): az új játékok Wine-nal (rendszer-Wine / ~/Games/runners)
+futnak, a umu-t a "umu": True kéri. A már Protonnal létrehozott prefixek umu-val futnak tovább.
 """
 
 from __future__ import annotations

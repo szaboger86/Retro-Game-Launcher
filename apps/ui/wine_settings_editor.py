@@ -42,7 +42,7 @@ from apps.core.display_session import GAMESCOPE_WAYLAND_ONLY
 
 # A "umu" kulcs értéke: None = automatikus, True = umu (Proton), False = Wine.
 LAUNCHERS = [
-    ("auto", "Automatikus (umu, ha telepítve van)"),
+    ("auto", "Automatikus (Wine; Proton-prefixnél umu)"),
     ("umu", "umu (Proton)"),
     ("wine", "Wine"),
 ]
@@ -77,8 +77,11 @@ class WineSettingsEditor(QWidget):
             self.launcher_combo.addItem(label, value)
 
         self.launcher_combo.setToolTip(
-            "Automatikus: az új játék umu-val (Proton) fut, ha a umu-launcher telepítve van; "
-            "a régi, Wine-nal létrehozott prefixek Wine-nal futnak tovább.\n"
+            "Automatikus: az új játék Wine-nal fut; a már umu-val (Protonnal) létrehozott "
+            "prefix umu-val fut tovább.\n"
+            "umu (Proton): opcionális, főleg az újabb, Direct3D 9-es vagy későbbi játékokhoz "
+            "(a DXVK-t és a játékonkénti javításokat a Proton hozza). Telepítés előtt érdemes "
+            "beállítani, mert a prefixet ez hozza létre.\n"
             "A váltás a meglévő prefixet nem alakítja át: a Wine-os prefixet a Proton "
             "az első indításkor frissíti, visszafelé ez nem működik."
         )

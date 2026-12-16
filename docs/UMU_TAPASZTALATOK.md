@@ -101,7 +101,14 @@ megoldást írja ki (`apps/core/umu.py`, `PYZSTD_HINT`).
    - a Proton-prefix (benne a `pfx` link és a `version` fájl) umu-val fut;
    - a **Wine-nal készült prefix Wine-nal fut tovább**, mert a Proton az első indításkor
      átalakítaná. Csak akkor fut umu-val, ha a `umu` kulcs kifejezetten `True`.
-3. Új prefixnél a játék **umu-val fut, ha a umu működik**, különben a Wine a tartalék.
+3. Új prefixnél a játék **Wine-nal fut**. A umu opcionális: csak a `umu: True` kéri (profilban,
+   vagy a Wine-beállításokban a Futtató = „umu (Proton)”), telepítés előtt.
+
+> **2026-12-16 óta a umu opcionális.** Eredetileg az új játékok alapból umu-val indultak. A
+> gyűjtemény viszont főleg régi, DirectDraw-os / 32 bites játék (DCCD002, Red Alert 2, Worms2,
+> Harry Potter), ezeknél a Proton nem segít (a prefixe mindig 64 bites, a cnc-ddraw a kulcs), a
+> Crysis pedig vele nem is indult (2.). A umu a D3D9-es vagy újabb játékoknál hozhat valamit
+> (pl. NFS Underground 2, Harry Potter 5).
 
 Ha egy umu-s játéknál (Proton-prefixnél vagy `umu: True` mellett) a umu nem működik, a játék
 nem indul el, és hibaüzenetet kapsz. A rendszer Wine-ja ilyenkor nem veszi át, mert a
@@ -163,13 +170,14 @@ nem volt szükség.
 - [ ] **Valódi játék teljes körben az RGL-ből:** a Crysis telepítése ISO-ról umu-val működik,
       az indítása nem megbízható (2026-12-16, lásd 2.).
 - [x] **Crysis-profil umu alatt:** nem megy, a profil `"umu": False` lett (2026-12-16, lásd 2.).
-- [ ] **32 bites profilok** (DCCD002, Harry Potter, Red Alert): Proton alatt a prefix 64 bites.
-      Ki kell próbálni őket, és ha nem mennek, a profilba `"umu": False` kerül.
+- [x] **32 bites profilok** (DCCD002, Harry Potter, Red Alert): a umu opcionális lett, ezek
+      Wine-nal futnak tovább (2026-12-16).
+- [ ] **Egy D3D9-es játék umu-val** (pl. NFS Underground 2, Harry Potter 5): megéri-e a Proton.
 - [ ] **gamescope + umu** és a **virtuális asztal** megjelenése még nincs képernyőn ellenőrizve.
 - [ ] **Első indítás új gépen:** a umu kb. 1 GB-ot tölt le (Proton + Runtime). A telepítőablak
       ezt kiírja, az időkorlát 1 óra.
-- [ ] **Első lépések varázsló:** a umu-launcher nincs a Debian tárolóiban, ezért az apt-os telepítés
-      nem jó rá. Ehhez letöltős telepítés vagy legalább egy útmutató kell (a pyzstd-javítással együtt).
+- [ ] **Első lépések varázsló** (a umu opcionális, ezért nem sürgős): a umu-launcher nincs a
+      Debian tárolóiban, ezért az apt-os telepítés nem jó rá. Ehhez letöltős telepítés vagy legalább egy útmutató kell (a pyzstd-javítással együtt).
 - [ ] **A meglévő játékok átállítása:** a Wine-os prefixek szándékosan Wine-nal maradnak. Átállítani
       törléssel és újratelepítéssel lehet, vagy a Futtató = umu választással (ilyenkor a Proton
       átalakítja a prefixet, erre nincs teszt).
