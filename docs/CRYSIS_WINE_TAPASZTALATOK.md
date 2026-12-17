@@ -19,6 +19,7 @@ bekerüljenek a Retro-Game-Launcher Crysis-profiljába.
 > `~/Games/runners/` mappába, Lutris nem kell. A VC++ telepítő ablakai itt rendben voltak
 > (semmi nem lógott ki), a 3.3 pont kerülőútja gépfüggően kellhet. A ThinkPadon Wayland és
 > X11 alatt is kell (3.3).
+| **Lenovo LOQ 83DX** (2026-12-15, umu-launcher) | ugyanaz | ✅ UMU-Protonnal, beállítás nélkül eljutott a főmenüig (`~/Games/umu-crysis`), lásd `UMU_TAPASZTALATOK.md` |
 | **Lenovo ThinkPad** (2026-11-13) | csak AMD Radeon 680M (Rembrandt) | ✅ Tisztán Wine-nal hibátlanul fut |
 
 A ThinkPad közös adatai: Debian 13 (trixie), kernel 6.12, KDE Plasma **Wayland**, Mesa 25.0.7

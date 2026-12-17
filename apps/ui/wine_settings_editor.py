@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPlainTextEdit,
     QVBoxLayout,
     QWidget,
@@ -37,7 +38,16 @@ ARCHITECTURES = [
     ("win64", "64 bites (win64)"),
 ]
 
-RESOLUTIONS = ["auto", "640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080"]
+from apps.core.display_session import GAMESCOPE_WAYLAND_ONLY
+
+# A "umu" kulcs értéke: None = automatikus, True = umu (Proton), False = Wine.
+LAUNCHERS = [
+    ("auto", "Automatikus (Wine; Proton-prefixnél umu)"),
+    ("umu", "umu (Proton)"),
+    ("wine", "Wine"),
+]
+
+RESOLUTIONS = ["auto", "640x400", "640x480", "800x600", "1024x768", "1280x720", "1280x960", "1920x1080"]
 
 
 def _lines(text: str) -> list[str]:
@@ -61,16 +71,54 @@ class WineSettingsEditor(QWidget):
         for value, label in WINDOWS_VERSIONS:
             self.windows_combo.addItem(label, value)
 
+        self.launcher_combo = QComboBox()
+
+        for value, label in LAUNCHERS:
+            self.launcher_combo.addItem(label, value)
+
+        self.launcher_combo.setToolTip(
+            "Automatikus: az új játék Wine-nal fut; a már umu-val (Protonnal) létrehozott "
+            "prefix umu-val fut tovább.\n"
+            "umu (Proton): opcionális, főleg az újabb, Direct3D 9-es vagy későbbi játékokhoz "
+            "(a DXVK-t és a játékonkénti javításokat a Proton hozza). Telepítés előtt érdemes "
+            "beállítani, mert a prefixet ez hozza létre.\n"
+            "A váltás a meglévő prefixet nem alakítja át: a Wine-os prefixet a Proton "
+            "az első indításkor frissíti, visszafelé ez nem működik."
+        )
+
+        self.game_id_edit = QLineEdit()
+        self.game_id_edit.setPlaceholderText("automatikus (a umu-adatbázisból)")
+        self.game_id_edit.setToolTip(
+            "A umu-adatbázis azonosítója (pl. umu-17300). Ez alapján alkalmazza a Proton a "
+            "játék saját javításait (protonfixes). Üresen a launcher a név / indítófájl "
+            "alapján keresi ki."
+        )
+
         self.arch_combo = QComboBox()
 
         for value, label in ARCHITECTURES:
             self.arch_combo.addItem(label, value)
 
-        arch_note = QLabel("A prefix architektúrája csak a létrehozáskor számít.")
+        arch_note = QLabel(
+            "A prefix architektúrája csak a létrehozáskor számít (Wine-nal; a Proton-prefix "
+            "mindig 64 bites)."
+        )
         arch_note.setWordWrap(True)
 
         self.fullscreen_check = QCheckBox("Teljes képernyő (virtuális asztal nélkül)")
         self.gamescope_check = QCheckBox("Skálázás gamescope-pal (Wayland, kis felbontású játékhoz)")
+        self.gamescope_wayland_check = QCheckBox("    csak Wayland-munkamenetben (X11-en a Wine maga vált felbontást)")
+        self.gamescope_check.toggled.connect(self.gamescope_wayland_check.setEnabled)
+        self.cnc_ddraw_check = QCheckBox("Skálázás cnc-ddraw-val (régi 2D-s DirectDraw-játékhoz)")
+        self.kwin_check = QCheckBox("Teljes képernyő kényszerítése KDE-ablakszabállyal")
+        self.kwin_check.setToolTip(
+            "KDE Waylanden a játék ablaka magától nem mindig kerül teljes képernyőre. "
+            "Indításkor a launcher felajánlja egy ablakszabály létrehozását."
+        )
+        self.cnc_ddraw_check.setToolTip(
+            "A játék mappájába kerülő ddraw.dll a képet a teljes képernyőre nagyítja, "
+            "a beállított felbontástól függetlenül. Első indításkor letölti (kb. 3 MB)."
+        )
 
         self.resolution_combo = QComboBox()
         self.resolution_combo.setEditable(True)
@@ -104,6 +152,8 @@ class WineSettingsEditor(QWidget):
 
         basics = QGroupBox("Alap")
         basics_form = QFormLayout(basics)
+        basics_form.addRow("Futtató:", self.launcher_combo)
+        basics_form.addRow("umu GAMEID:", self.game_id_edit)
         basics_form.addRow("Windows-verzió:", self.windows_combo)
         basics_form.addRow("Prefix:", self.arch_combo)
         basics_form.addRow("", arch_note)
@@ -112,6 +162,9 @@ class WineSettingsEditor(QWidget):
         display_layout = QVBoxLayout(display)
         display_layout.addWidget(self.fullscreen_check)
         display_layout.addWidget(self.gamescope_check)
+        display_layout.addWidget(self.gamescope_wayland_check)
+        display_layout.addWidget(self.cnc_ddraw_check)
+        display_layout.addWidget(self.kwin_check)
         resolution_form = QFormLayout()
         resolution_form.addRow("Játék felbontása:", self.resolution_combo)
         display_layout.addLayout(resolution_form)
@@ -167,10 +220,20 @@ class WineSettingsEditor(QWidget):
             index = self.windows_combo.count() - 1
 
         self.windows_combo.setCurrentIndex(index)
+
+        choice = settings.get("umu")
+        launcher = "auto" if choice is None else ("umu" if choice else "wine")
+        self.launcher_combo.setCurrentIndex(max(0, self.launcher_combo.findData(launcher)))
+        self.game_id_edit.setText(str(settings.get("umu_game_id") or ""))
+
         self.arch_combo.setCurrentIndex(max(0, self.arch_combo.findData(settings.get("arch", ""))))
 
         self.fullscreen_check.setChecked(bool(settings.get("fullscreen")))
         self.gamescope_check.setChecked(bool(settings.get("gamescope")))
+        self.gamescope_wayland_check.setChecked(settings.get("gamescope") == GAMESCOPE_WAYLAND_ONLY)
+        self.gamescope_wayland_check.setEnabled(self.gamescope_check.isChecked())
+        self.cnc_ddraw_check.setChecked(bool(settings.get("cnc_ddraw")))
+        self.kwin_check.setChecked(bool(settings.get("kwin_fullscreen")))
         self.resolution_combo.setCurrentText(str(settings.get("resolution", "1024x768")))
         self.sync_check.setChecked(bool(settings.get("disable_sync")))
         self.prime_check.setChecked(bool(settings.get("prime_offload")))
@@ -191,6 +254,20 @@ class WineSettingsEditor(QWidget):
 
         self.keep_edit.setPlainText("\n".join(self._keep_paths_default()))
 
+    def show_game_info(self, game: dict) -> None:
+        """A játék tényleges futtatója és az automatikusan talált GAMEID (tájékoztatás)."""
+
+        from apps.core import umu
+        from apps.core.wine_settings import uses_umu
+
+        found = umu.lookup_game_id(str(game.get("name", "")), game.get("executable_path"))
+        self.game_id_edit.setPlaceholderText(f"automatikus: {found}")
+
+        current = "umu (Proton)" if uses_umu(game) else "Wine"
+        self.launcher_combo.setToolTip(
+            f"Most ezzel fut: {current}.\n\n" + self.launcher_combo.toolTip()
+        )
+
     def _keep_paths_default(self) -> list:
         settings = self._base
 
@@ -208,8 +285,39 @@ class WineSettingsEditor(QWidget):
         result = copy.deepcopy(self._base)
 
         result["windows_version"] = self.windows_combo.currentData()
+
+        launcher = self.launcher_combo.currentData()
+
+        if launcher == "auto":
+            result.pop("umu", None)
+        else:
+            result["umu"] = launcher == "umu"
+
+        game_id = self.game_id_edit.text().strip()
+
+        if game_id:
+            result["umu_game_id"] = game_id
+        else:
+            result.pop("umu_game_id", None)
         result["fullscreen"] = self.fullscreen_check.isChecked()
-        result["gamescope"] = self.gamescope_check.isChecked()
+        if not self.gamescope_check.isChecked():
+            result["gamescope"] = False
+        elif self.gamescope_wayland_check.isChecked():
+            result["gamescope"] = GAMESCOPE_WAYLAND_ONLY
+        else:
+            result["gamescope"] = True
+
+        result["kwin_fullscreen"] = self.kwin_check.isChecked()
+
+        # Bekapcsoláskor a korábbi "ne kérdezd" válasz törlődik, hogy újra rákérdezzen.
+        if result["kwin_fullscreen"] and not self._base.get("kwin_fullscreen"):
+            result.pop("kwin_rule_declined", None)
+
+        # A profil szótáras (egyedi ddraw.ini-értékes) beállítása bekapcsolva megmarad.
+        if not self.cnc_ddraw_check.isChecked():
+            result["cnc_ddraw"] = False
+        elif not result.get("cnc_ddraw"):
+            result["cnc_ddraw"] = True
         result["disable_sync"] = self.sync_check.isChecked()
         result["prime_offload"] = self.prime_check.isChecked()
 

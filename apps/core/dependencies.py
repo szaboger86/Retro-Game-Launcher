@@ -138,6 +138,40 @@ def wine32_support() -> str | None:
     return str(I386_LOADER) if I386_LOADER.exists() else None
 
 
+# A Wine a játékok videóit (pl. a GTA San Andreas MPEG-1 intróit) a GStreamerrel játssza le,
+# 32 bites prefixben a 32 bites (i386) bővítményekkel. Ha ezek hiányoznak, a naplóban
+# "Missing decoder: MPEG-1 System Stream" áll, a videó helyén fekete kép van, és egyes
+# játékok (GTA SA) ilyenkor időnként már indításkor összeomlanak.
+GSTREAMER32_PACKAGES = (
+    "gstreamer1.0-libav:i386",
+    "gstreamer1.0-plugins-bad:i386",
+    "gstreamer1.0-plugins-ugly:i386",
+)
+GSTREAMER32_PLUGIN_DIRS = (
+    Path("/usr/lib/i386-linux-gnu/gstreamer-1.0"),
+    Path("/usr/lib32/gstreamer-1.0"),
+)
+
+
+def gstreamer32_support() -> str | None:
+    """A 32 bites GStreamer videódekóderei (libav, bad, ugly), ha mind megvannak."""
+
+    if shutil.which("dpkg-query") is not None:
+        if all(_dpkg_installed(package) for package in GSTREAMER32_PACKAGES):
+            return GSTREAMER32_PACKAGES[0]
+
+        return None
+
+    # Nem Debian alapú rendszeren a libav-bővítmény meglétét nézzük.
+    for directory in GSTREAMER32_PLUGIN_DIRS:
+        plugin = directory / "libgstlibav.so"
+
+        if plugin.is_file():
+            return str(plugin)
+
+    return None
+
+
 DEPENDENCIES: tuple[Dependency, ...] = (
     Dependency("dosbox", "DOSBox", "dosbox", "dosbox", REQUIRED, "DOS-os játékok futtatása", GROUP_DOS),
     Dependency(
@@ -155,10 +189,20 @@ DEPENDENCIES: tuple[Dependency, ...] = (
         checker=wine32_support,
     ),
     Dependency(
+        "gstreamer32", "GStreamer 32 bites videódekóderek", "", GSTREAMER32_PACKAGES[0], RECOMMENDED,
+        "Videók (intrók, átvezetők) a 32 bites Windows-játékokban; nélkülük pl. a "
+        "GTA San Andreas indításkor összeomolhat",
+        checker=gstreamer32_support, extra_packages=GSTREAMER32_PACKAGES[1:],
+    ),
+    Dependency(
         "winetricks", "Winetricks", "winetricks", "winetricks", RECOMMENDED,
         "Windows-komponensek (Visual C++, DXVK stb.) a Wine-prefixekhez",
     ),
     Dependency("fuseiso", "fuseiso", "fuseiso", "fuseiso", RECOMMENDED, "ISO lemezképek felcsatolása root nélkül"),
+    Dependency(
+        "fuse-overlayfs", "fuse-overlayfs", "fuse-overlayfs", "fuse-overlayfs", RECOMMENDED,
+        "Írható lemez a lemezről futó játékokhoz (a CD-re író régi játékok miatt)",
+    ),
     Dependency(
         "gamescope", "gamescope", "gamescope", "gamescope", OPTIONAL,
         "Kis felbontású játékok skálázása Waylanden",
@@ -167,6 +211,10 @@ DEPENDENCIES: tuple[Dependency, ...] = (
         "fluidsynth", "FluidSynth", "fluidsynth", "fluidsynth", OPTIONAL,
         "MIDI-hang a DOS-os játékokhoz (a hangkészlettel együtt)", GROUP_DOS,
         checker=fluidsynth_support, extra_packages=("fluid-soundfont-gm",),
+    ),
+    Dependency(
+        "alsa-utils", "ALSA MIDI-eszközök", "aseqsend", "alsa-utils", OPTIONAL,
+        "A játék után beragadt MIDI-hangok elengedése (aseqsend)", GROUP_DOS,
     ),
 )
 

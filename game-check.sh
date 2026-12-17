@@ -50,7 +50,7 @@ check_pkgs "Wine (Debian)" \
 
 # --- Hang / MIDI (pl. DCCD002) ---
 check_pkgs "MIDI szoftveres szintetizátor" \
-    fluidsynth fluid-soundfont-gm
+    fluidsynth fluid-soundfont-gm alsa-utils
 
 # --- ISO kezelés ---
 check_pkgs "ISO felcsatolás" fuseiso

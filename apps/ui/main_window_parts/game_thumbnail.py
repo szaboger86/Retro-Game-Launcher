@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 
+from apps.core.covers import effective_icon
 from apps.core.game_store import DEMO_LABEL, is_demo
 
 THUMB_SIZE = 96
@@ -85,9 +84,10 @@ def paint_demo_ribbon(painter: QPainter, rect: QRect) -> None:
 def game_cover_pixmap(game: dict) -> QPixmap | None:
     """A játék ikon-/borítóképe, vagy None, ha nincs (ilyenkor monogram kell)."""
 
-    icon_path = str(game.get("icon_path", "") or "")
+    # A saját kép, ennek hiányában a programmal szállított borító (apps/core/covers.py).
+    icon_path = effective_icon(game)
 
-    if icon_path and Path(icon_path).is_file():
+    if icon_path:
         pixmap = QPixmap(icon_path)
 
         if not pixmap.isNull():
@@ -97,9 +97,9 @@ def game_cover_pixmap(game: dict) -> QPixmap | None:
 
 
 def game_thumbnail(game: dict) -> QIcon:
-    icon_path = str(game.get("icon_path", "") or "")
+    icon_path = effective_icon(game)
 
-    if icon_path and Path(icon_path).is_file():
+    if icon_path:
         icon = QIcon(icon_path)
 
         if not icon.isNull():

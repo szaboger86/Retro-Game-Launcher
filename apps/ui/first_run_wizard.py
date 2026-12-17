@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QProcess, QRectF, Qt
+from PySide6.QtCore import QPointF, QProcess, QRectF, QThread, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QApplication,
@@ -22,9 +22,10 @@ from PySide6.QtWidgets import (
     QWizardPage,
 )
 
-from apps.core import dependencies, wine_runners
+from apps.core import dependencies, midi_service, wine_mono, wine_runners
 from apps.core.app_settings import load_settings, save_settings
 from apps.core.logger import get_logger
+from apps.ui.midi_repair import SILENT_TEXT, repair_with_dialog
 from apps.ui.runner_dialog import run_runner_preparation
 
 
@@ -262,6 +263,16 @@ class DependenciesPage(QWizardPage):
         self.output.setMaximumHeight(110)
         self.output.setVisible(False)
 
+        # A frissen telepített Debian FluidSynth-szolgáltatás hangkimenet nélkül fut.
+        self.midi_label = QLabel(SILENT_TEXT)
+        self.midi_label.setWordWrap(True)
+        self.midi_label.setStyleSheet("color: #d9534f;")
+        self.midi_button = QPushButton("MIDI-hang javítása...")
+        self.midi_button.clicked.connect(self._repair_midi)
+        midi_row = QHBoxLayout()
+        midi_row.addWidget(self.midi_label, 1)
+        midi_row.addWidget(self.midi_button)
+
         buttons = QHBoxLayout()
         buttons.addWidget(self.install_button)
         buttons.addWidget(self.copy_button)
@@ -273,6 +284,7 @@ class DependenciesPage(QWizardPage):
         layout.addWidget(self.status_label)
         layout.addWidget(self.optional_check)
         layout.addLayout(buttons)
+        layout.addLayout(midi_row)
         layout.addWidget(self.output)
 
         self._process: QProcess | None = None
@@ -309,6 +321,10 @@ class DependenciesPage(QWizardPage):
         self.table.resizeRowsToContents()
         self.table.setMinimumHeight(min(260, 30 * (len(results) + 1) + 10))
 
+        silent = midi_service.audio_status() == midi_service.STATUS_SILENT
+        self.midi_label.setVisible(silent)
+        self.midi_button.setVisible(silent)
+
         packages = self._missing()
         self.install_button.setEnabled(bool(packages) and dependencies.can_install_with_apt())
         self.copy_button.setEnabled(bool(packages))
@@ -328,6 +344,10 @@ class DependenciesPage(QWizardPage):
                 "Hiányzik: " + ", ".join(packages) + "\nTelepítsd a rendszer csomagkezelőjével, pl.:\n"
                 + dependencies.manual_command(packages)
             )
+
+    def _repair_midi(self) -> None:
+        repair_with_dialog(self)
+        self.refresh()
 
     def _kinds(self) -> tuple[str, ...]:
         kinds = (dependencies.REQUIRED, dependencies.RECOMMENDED)
@@ -395,6 +415,25 @@ class DependenciesPage(QWizardPage):
         self.refresh()
 
 
+class _MonoDownload(QThread):
+    """A Wine Mono telepítőjének letöltése háttérszálon (a felület ne fagyjon le)."""
+
+    finished_with = Signal(str)  # hibaüzenet, vagy üres szöveg, ha sikerült
+
+    def __init__(self, version: str, parent=None) -> None:
+        super().__init__(parent)
+        self._version = version
+
+    def run(self) -> None:
+        try:
+            wine_mono.download(self._version)
+        except wine_mono.WineMonoError as error:
+            self.finished_with.emit(str(error))
+            return
+
+        self.finished_with.emit("")
+
+
 class RunnersPage(QWizardPage):
     def __init__(self) -> None:
         super().__init__()
@@ -426,13 +465,90 @@ class RunnersPage(QWizardPage):
             layout.addLayout(row)
             self.rows[name] = (label, button)
 
+        # Wine Mono (.NET): prefixenként települ, de a telepítője előre letölthető.
+        layout.addSpacing(16)
+        mono_title = QLabel("<b>Wine Mono (.NET-futtatókörnyezet)</b>")
+        mono_intro = QLabel(
+            "Néhány játéknak vagy javítócsomagnak .NET kell (pl. a Worms2 Plus beállítóprogramjai). "
+            "Ilyenkor a program a játék prefixébe a használt Wine-hoz illő Wine Monót telepíti. "
+            "A telepítője (kb. 80 MB) most előre letölthető a ~/.cache/wine mappába, így a játék "
+            "telepítésekor már nem kell internet."
+        )
+        mono_intro.setWordWrap(True)
+        layout.addWidget(mono_title)
+        layout.addWidget(mono_intro)
+
+        # Frissítéskor az egész tároló cserélődik (a régi elemek ne maradjanak ott lebegve).
+        self._page_layout = layout
+        self.mono_container = QWidget()
+        layout.addWidget(self.mono_container)
+        self._mono_thread: _MonoDownload | None = None
+
         layout.addStretch(1)
         self.refresh()
 
     def initializePage(self) -> None:
         self.refresh()
 
+    def _refresh_mono(self) -> None:
+        container = QWidget()
+        box = QVBoxLayout(container)
+        box.setContentsMargins(0, 0, 0, 0)
+
+        old = self.mono_container
+        self._page_layout.replaceWidget(old, container)
+        old.hide()
+        old.deleteLater()
+        self.mono_container = container
+
+        versions = wine_mono.wine_versions()
+
+        if not versions:
+            note = QLabel("Még nincs Wine a gépen: előbb a Wine-t kell telepíteni (előző oldal).")
+            note.setWordWrap(True)
+            box.addWidget(note)
+            return
+
+        downloading = self._mono_thread is not None and self._mono_thread.isRunning()
+
+        for title, bin_dir in versions:
+            version = wine_mono.required_version(bin_dir)
+            row = QHBoxLayout()
+            label = QLabel()
+            label.setWordWrap(True)
+            row.addWidget(label, 1)
+
+            if version is None:
+                label.setText(f"{title}: nem derült ki, melyik Wine Mono kell hozzá.")
+            elif wine_mono.cached_file(version) is not None:
+                label.setText(f"{title}: Wine Mono {version} ✔ letöltve")
+            else:
+                label.setText(f"{title}: Wine Mono {version} letölthető (kb. 80 MB)")
+                button = QPushButton("Letöltés most")
+                button.setEnabled(not downloading)
+                button.clicked.connect(lambda _checked=False, v=version: self._download_mono(v))
+                row.addWidget(button)
+
+            box.addLayout(row)
+
+    def _download_mono(self, version: str) -> None:
+        self._mono_thread = _MonoDownload(version, self)
+        self._mono_thread.finished_with.connect(self._mono_downloaded)
+        self._mono_thread.start()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self._refresh_mono()
+
+    def _mono_downloaded(self, error: str) -> None:
+        QApplication.restoreOverrideCursor()
+
+        if error:
+            QMessageBox.warning(self, "Wine Mono", f"A letöltés nem sikerült:\n\n{error}")
+
+        self._refresh_mono()
+
     def refresh(self) -> None:
+        self._refresh_mono()
+
         for name, (label, button) in self.rows.items():
             info = wine_runners.RUNNERS[name]
             size_mb = round(info.size / 1_000_000)

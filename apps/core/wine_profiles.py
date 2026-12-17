@@ -21,8 +21,15 @@ Támogatott kulcsok (mind elhagyható):
   registry         [{"key": "HKCU\\...", "name": "...", "value": "...", "type": "REG_SZ"}]
   env              extra környezeti változók
   files            {"drive_c-hez viszonyított útvonal": "tartalom"}
+  umu              a futtató (apps/core/umu.py), opcionális: nincs megadva = automatikus (új
+                   prefix Wine-nal, a meglévő Proton-prefix umu-val), True = umu (Proton),
+                   False = mindig Wine
+  umu_game_id      a umu-adatbázis azonosítója (pl. "umu-17300"); nélküle a launcher a név /
+                   indítófájl alapján keresi ki, ennek alapján fut a protonfixes
+  umu_proton       rögzített Proton (mappanév a ~/.local/share/Steam/compatibilitytools.d
+                   alatt, vagy abszolút útvonal); nélküle a umu a legfrissebb UMU-Protont használja
   wine_runner      a Wine mappája (név a ~/Games/runners alatt, vagy abszolút útvonal);
-                   nélküle a rendszer Wine-ja fut
+                   nélküle a rendszer Wine-ja fut (umu alatt nem számít)
   keep_paths       a prefix felhasználói mappájához (drive_c/users/<név>) viszonyított fájlok /
                    mappák, amik a "Játéklista mentése" exportba kerülnek és új prefixbe
                    visszamásolódnak (pl. game.cfg: felbontás)
@@ -31,16 +38,44 @@ Támogatott kulcsok (mind elhagyható):
                    {screen_width} / {screen_height}: a kijelző natív felbontása
   executable       a játék indítófájlja a prefix drive_c mappájához viszonyítva
                    (felülírja a parancsikonból talált jelöltet)
+  installer        ISO-s telepítésnél a telepítő a lemez gyökeréhez viszonyítva
+                   (felülírja az autorun.inf / setup.exe alapján talált jelöltet)
+  wine_mono        True: a prefix létrehozásakor a Wine-hoz illő Wine Mono (.NET) is
+                   települ (letöltés a ~/.cache/wine-ba, apps/core/wine_mono.py)
+  addons           az alapjáték után telepítendő kiegészítők (javítócsomag, mod):
+                   [{"label": "név", "pattern": "fájlnévminta*.exe", "description": "..."}];
+                   a launcher a telepítő (ISO) mappájában keresi, és felajánlja a telepítését
+  install_note     rövid tájékoztató (egyszerű HTML) a játék-felvétel varázsló Befejezés
+                   oldalán, telepítős Wine-játéknál: mire figyeljen a felhasználó telepítés közben
   disable_sync     True: WINEESYNC=0 és WINEFSYNC=0
   prime_offload    True: az NVIDIA dGPU használata hibrid grafikán (PRIME)
   gamescope        True: a játék képét gamescope-pal skálázza teljes képernyőre
                    (Wayland alatt kell a kis felbontású játékoknak; a "resolution"
                    a játék saját felbontása)
+  cnc_ddraw        True (vagy szótár a ddraw.ini [ddraw] kulcsaival): a cnc-ddraw
+                   DirectDraw-cserét a játék mappájába teszi, ami a régi 2D-s játékok
+                   képét bármilyen felbontásnál a teljes képernyőre skálázza
+                   (apps/core/cnc_ddraw.py; ddraw=n,b override automatikusan)
+  kwin_fullscreen  True: KDE alatt indításkor felajánl egy KWin-ablakszabályt, ami a
+                   játék (gamescope-nál a gamescope) ablakát teljes képernyőre kényszeríti
+                   (apps/core/kwin_rules.py)
+
+A profil "disc_executable" kulcsa (a "settings" mellett) a lemezről futó játék (nincs
+telepítője) indítófájlja a lemez gyökeréhez képest: ha a játékot telepítősként, ISO-val
+veszik fel, a launcher Játék CD-ként rögzíti (pl. DCCD002), nem futtat telepítőt.
+
+A profil "cnc_ddraw_paths" kulcsa (a "settings" mellett) a lemez azon mappái (a lemez
+gyökeréhez képest), ahová indításkor cnc-ddraw kerül (az írható lemezrétegbe), pl. egy
+demólemez 256 színű DirectDraw-os demóinál; a ddraw=n,b override ilyenkor is beáll.
 
 A profil "saves" kulcsa (a "settings" mellett, így nem másolódik a játékba) a
 játékmentések és a játék beállításainak helyét adja meg a Tulajdonságok ablak
 Mentések fülének (apps/core/game_saves.py); az útvonalak a keep_paths jelölését
 követik.
+
+A profil "cover" kulcsa (szintén a "settings" mellett) a programmal szállított
+borítókép útvonala a program mappájához viszonyítva (pl. "cover/Crysis/kep.png");
+nélküle a cover/<a játék neve>/ mappa képe érvényes (apps/core/covers.py).
 """
 
 from __future__ import annotations
@@ -68,11 +103,24 @@ PROFILES: dict[str, dict] = {
     "dccd002": {
         "label": "DCCD002 (ISO, 32 bites)",
         "match": ["dccd002"],
+        "cover": "icons/DCCD002.png",
+        # A lemez 256 színű DirectDraw-os demói Wine alatt fekete képet adnak; a cnc-ddraw
+        # a demó mappájába kerül (az írható rétegbe), a menüt és a többi demót nem érinti.
+        # Time Commando (TIMEWIN.EXE): kis felbontású DirectDraw, cnc-ddraw nélkül a gamescope
+        # 800x600-as képének bal felső negyedébe kerül (2026-11-20).
+        "cnc_ddraw_paths": ["demok/Lordor2", "demok/TIME"],
+        # Lemezről futó játék (nincs telepítője): telepítősként felvéve is Játék CD lesz.
+        "disc_executable": "DCCD002.exe",
         "settings": {
             "windows_version": "win10",
             "resolution": "800x600",
             "fullscreen": True,
-            "gamescope": True,
+            # A user tesztje szerint (2026-11-20) Waylanden ez a legjobb: gamescope nélkül,
+            # cnc-ddraw a lemez gyökerében (DCCD002.exe mellett) és a demók mappáiban, a
+            # dccd002.exe ablaka KDE-ablakszabállyal teljes képernyős. X11-en eddig rosszabb.
+            "gamescope": False,
+            "cnc_ddraw": True,
+            "kwin_fullscreen": True,
             "arch": "win32",
             # A nfo szerint kompatibilitási mód nélkül van hang és MIDI is,
             # Win95 módban nincs MIDI - ezért marad a Win10.
@@ -106,9 +154,84 @@ PROFILES: dict[str, dict] = {
             ],
         },
     },
+    "red-alert": {
+        "label": "Red Alert (Windows 95, cnc-ddraw)",
+        "match": ["red alert", "redalert"],
+        "settings": {
+            "windows_version": "win95",
+            # A játék 640x400-ban rajzol. A skálázást a cnc-ddraw végzi (eredetileg épp a
+            # C&C-hez és a Red Alerthez készült): a beállított felbontástól függetlenül
+            # kitölti a képernyőt, Waylanden is. A gamescope -f KDE Waylanden nem érvényesült,
+            # és eltérő belső felbontásnál a kép a sarokba került (2026-11-19).
+            "resolution": "640x400",
+            "fullscreen": True,
+            "gamescope": False,
+            "cnc_ddraw": True,
+            # KDE Waylanden az ablak magától nem lesz teljes képernyős (csak Alt+Enter után).
+            "kwin_fullscreen": True,
+            "arch": "win32",
+            "disable_sync": True,
+            # Az ISO AUTORUN.EXE-je csak egy menü; a Win95-ös telepítő közvetlenül indítható.
+            "installer": "SETUP95/SETUP.EXE",
+        },
+    },
+    "worms2": {
+        "label": "Worms 2 + Worms2 Plus (cnc-ddraw, zene fájlból)",
+        "match": ["worms 2", "worms2"],
+        "settings": {
+            # A 2026-11-19-i ThinkPad-teszt szerint működő recept (docs/WORMS2_WINE_TAPASZTALATOK.md):
+            # CD-ről az alapjáték (AUTORUN/GAME/SETUP.EXE), utána a Worms2 Plus 1.7.1 ugyanebbe
+            # a prefixbe. A rendszer Wine-jával (Debian 10.0), alapértelmezett 64 bites prefixben fut.
+            "windows_version": "win10",
+            "arch": "win64",
+            # A Plus csomag cnc-ddraw-ja skáláz a teljes képernyőre (ddraw.ini), és a
+            # wkReSolution a kijelző natív felbontásán rajzolja a pályát: gamescope nem kell.
+            "resolution": "640x480",
+            "fullscreen": True,
+            "gamescope": False,
+            # A játék mappájában lévő DLL-ek kellenek a Wine beépítettjei helyett:
+            # ddraw = cnc-ddraw, winmm = a CD-zene a Music/ mappa ogg/flac fájljaiból,
+            # dsound / wsock32 = a Plus hang- és hálózati javításai.
+            "env": {"WINEDLLOVERRIDES": "ddraw,winmm,dsound,wsock32=n,b"},
+            # A frontend.exe a menü; ebből indul a worms2.exe.
+            "executable": "Team17/Worms2/frontend.exe",
+            # A Plus .NET-es segédprogramjaihoz (start.exe, settings.exe, a telepítő utolsó
+            # lépése) kell; a Plus telepítése előtt már a prefixben kell lennie.
+            "wine_mono": True,
+            # A cnc-ddraw, a zene fájlból és a javítások a Plus csomagban vannak; nélküle a
+            # játék Waylanden kicsi, színhibás és zene nélküli. Ugyanabba a prefixbe kell,
+            # a meglévő C:\Team17\Worms2 telepítést keresi.
+            "addons": [
+                {
+                    "label": "Worms2 Plus",
+                    "pattern": "Worms2_Plus*.exe",
+                    "description": (
+                        "Közösségi javítócsomag: teljes képernyő (cnc-ddraw), zene CD nélkül, "
+                        "hálózati javítások. Nélküle a játék Wine alatt alig használható."
+                    ),
+                },
+            ],
+            "install_note": (
+                "A telepítés több lépésből áll:"
+                "<ol>"
+                "<li>Az alapjáték telepítője: a célmappa maradjon <b>C:\\Team17\\Worms2</b>.</li>"
+                "<li>A telepítés végén megnyílik a CD indítóablaka. <b>Ebből még ne indítsd "
+                "a játékot</b>, csak zárd be: a szükséges javítások még nincsenek fent.</li>"
+                "<li>Válaszd ki a játék indítófájlját (<b>frontend.exe</b>).</li>"
+                "<li>A launcher felajánlja a <b>Worms2 Plus</b> telepítését: fogadd el. "
+                "A telepítője a játék mappáját magától megtalálja.</li>"
+                "</ol>"
+                "Ezután a játék már a launcherből indítható."
+            ),
+            # A lemez autorun-ja (Setup.now.exe) Flash/Shockwave-menü, Wine alatt használhatatlan;
+            # a játék valódi telepítője (InstallShield) ez.
+            "installer": "AUTORUN/GAME/SETUP.EXE",
+        },
+    },
     "crysis": {
         "label": "Crysis (64 bit, Esync/Fsync nélkül)",
         "match": ["crysis"],
+        "cover": "cover/Crysis/Titch-Ix-Game-Crysis.256.png",
         "saves": {
             "saves": ["Documents/My Games/Crysis/SaveGames"],
             "config": ["Documents/My Games/Crysis/game.cfg", "Documents/My Games/Crysis/Profiles"],
@@ -120,6 +243,10 @@ PROFILES: dict[str, dict] = {
             "resolution": "1920x1080",
             "fullscreen": True,
             "arch": "win64",
+            # Proton (umu) alatt nem indul megbízhatóan: a Crysis.exe indító „Could not launch
+            # main application!”, a Crysis64.exe pedig a másolásvédelem után elrontott mxcsr
+            # miatt az AI System-nél kilép (2026-12-16, docs/UMU_TAPASZTALATOK.md, 2.).
+            "umu": False,
             # A rendszer Wine-ja (Debian 10.0) mellett a játék az "Initializing AI System"
             # lépésnél rendszeresen kilép (143-as kód), a 10.8-staging-gel működik.
             # A tools/crysis-wine-teszt.sh tölti le a ~/Games/runners alá.
@@ -161,6 +288,12 @@ def profile_choices() -> list[tuple[str, str]]:
     """(azonosító, felirat) párok a felületnek."""
 
     return [(profile_id, profile["label"]) for profile_id, profile in PROFILES.items()]
+
+
+def disc_executable_for_profile(profile_id: str | None) -> str:
+    """A profil szerint lemezről futó játék indítófájlja a lemezen (üres, ha nem ilyen)."""
+
+    return str((PROFILES.get(profile_id or "") or {}).get("disc_executable") or "")
 
 
 def settings_for_profile(profile_id: str | None) -> dict:

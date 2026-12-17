@@ -12,17 +12,17 @@ from PySide6.QtWidgets import (
     QListView,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+from apps.core.covers import BUNDLED_DIRS, adopt_image, can_adopt
 from apps.core.game_store import APP_DATA_DIR
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".svg", ".ico", ".bmp", ".webp"}
 IMAGE_FILTER = "Képek (*.png *.jpg *.jpeg *.svg *.ico *.bmp *.webp);;Minden fájl (*)"
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 THUMB = 96
 
@@ -30,11 +30,7 @@ THUMB = 96
 def icon_folders() -> list[Path]:
     """Azok a mappák, amelyeket az ikontallózó végignéz (ahol létezik)."""
 
-    folders = [
-        APP_DATA_DIR / "icons",
-        PROJECT_ROOT / "icons",
-        PROJECT_ROOT / "cover",
-    ]
+    folders = [APP_DATA_DIR / "icons", *BUNDLED_DIRS]
 
     return [folder for folder in folders if folder.is_dir()]
 
@@ -61,8 +57,17 @@ def find_images(folders: list[Path], limit: int = 400) -> list[Path]:
 class IconBrowserDialog(QDialog):
     """Ikontallózó: a launcher ikon- és borítómappáiból választhatsz, vagy más fájlt tallózhatsz."""
 
-    def __init__(self, current_path: str | None = None, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        current_path: str | None = None,
+        parent: QWidget | None = None,
+        game_name: str = "",
+    ) -> None:
         super().__init__(parent)
+
+        # A máshonnan tallózott képet a fejlesztői példány a program cover/<játék neve>/
+        # mappájába másolja, így a következő .deb-be is bekerül (apps/core/covers.py).
+        self._game_name = game_name
 
         self.setWindowTitle("Ikontallózó")
         self.resize(640, 460)
@@ -152,9 +157,21 @@ class IconBrowserDialog(QDialog):
             IMAGE_FILTER,
         )
 
-        if file_path:
-            self._selected = file_path
-            self.accept()
+        if not file_path:
+            return
+
+        if self._game_name and can_adopt():
+            try:
+                file_path = str(adopt_image(file_path, self._game_name))
+            except OSError as error:
+                QMessageBox.warning(
+                    self, "Ikontallózó",
+                    f"A kép nem másolható a program borítómappájába:\n\n{error}\n\n"
+                    "Az eredeti helyéről lesz használva.",
+                )
+
+        self._selected = file_path
+        self.accept()
 
     def _remove(self) -> None:
         self._removed = True

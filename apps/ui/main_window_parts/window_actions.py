@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QMessageBox
 from apps.core.game_store import APP_DATA_DIR
 from apps.version_info import APP_DISPLAY_NAME, CHANNEL_LABEL, CURRENT_STATE
 from apps.ui.log_dialog import LogDialog
+from apps.ui.supported_games_dialog import SupportedGamesDialog
 
 # Beállítások ablak:
 def open_settings(window):
@@ -35,7 +36,18 @@ def open_settings(window):
     from apps.ui.main_window_parts.game_list import apply_view_mode
     from apps.ui.settings_dialog import SettingsDialog
 
-    if SettingsDialog(window).exec():
+    dialog = SettingsDialog(window)
+    accepted = dialog.exec()
+    # Bezárás után ne maradjon a főablak gyerekeként (az időzítője tovább futna, és a
+    # kilépéskori felszabadításnál szegmentálási hibát okozott, 2026-11-20).
+    dialog.deleteLater()
+
+    # A MIDI-gombok (indítás / leállítás) mentés nélkül is változtathattak az állapoton.
+    from apps.ui.main_window_parts.statusbar import update_midi_status
+
+    update_midi_status(window)
+
+    if accepted:
         from apps.core.app_settings import load_settings
         from apps.ui.theme import apply_theme
 
@@ -101,4 +113,13 @@ def show_log(window):
     """
 
     dialog = LogDialog(window)
+    dialog.exec()
+
+
+def show_supported_games(window):
+    """
+    Az eddig sikeresen kipróbált játékok (Súgó > Támogatott játékok).
+    """
+
+    dialog = SupportedGamesDialog(window)
     dialog.exec()

@@ -29,6 +29,17 @@ DEFAULT_SETTINGS = {
     # A launcher naplójának törlése: "manual" (csak kézzel), "weekly" vagy "monthly".
     "log_cleanup": "manual",
     "log_cleared_at": None,  # az utolsó törlés ideje (ISO), ettől számít az időköz
+    # Hibakeresés mód: a részletes (DEBUG) sorok is a naplóba kerülnek.
+    "log_debug": False,
+    # A kikapcsolt funkciók naplója (apps/core/logger.py LOG_AREAS kulcsai); a hibák így is naplózódnak.
+    "log_areas_off": [],
+    # A MIDI (FluidSynth) hangereje, a -g kapcsoló értéke (apps/core/midi_service.py).
+    "midi_gain": 1.0,
+    # A MIDI hangkészlete (SoundFont .sf2/.sf3); üres: a rendszer alapértelmezettje.
+    "midi_soundfont": "",
+    # A MIDI csak játék közben fusson: indításkor elindul, a játék kilépésekor leáll. Így a
+    # hangkimenetet (pl. HDMI-Soundbar) nem foglalja tovább, és az mpv megnyithatja (2026-12-06).
+    "midi_only_while_playing": True,
 }
 
 
