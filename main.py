@@ -53,10 +53,27 @@ def _apply_data_option() -> None:
     elif value == "dev":
         os.environ.pop("RETRO_GAME_LAUNCHER_DATA_DIR", None)
     else:
-        os.environ["RETRO_GAME_LAUNCHER_DATA_DIR"] = str(Path(value).expanduser())
+        os.environ["RETRO_GAME_LAUNCHER_DATA_DIR"] = str(Path(value).expanduser().resolve())
+
+
+def _leave_program_dir() -> None:
+    """
+    A munkakönyvtár a saját mappa legyen, ne a program mappája.
+
+    A telepített indító a /usr/share/retro-game-launcher* mappába lép, és ezt minden
+    elindított program örökli. A umu (pressure-vessel) a /usr alatti mappát nem tudja a
+    konténerbe vinni, ezért a umu-run „bwrap: Can't chdir” hibával leáll. A program
+    minden saját fájlját a __file__ alapján keresi, így a munkakönyvtárra nincs szüksége.
+    """
+
+    try:
+        os.chdir(Path.home())
+    except OSError:
+        pass
 
 
 _apply_data_option()
+_leave_program_dir()
 
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
