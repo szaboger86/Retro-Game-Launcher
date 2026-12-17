@@ -5,8 +5,9 @@ set -euo pipefail
 #   packaging/deb/build_deb.sh stable    -> build/retro-game-launcher.deb
 #   packaging/deb/build_deb.sh preview   -> build/retro-game-launcher-preview.deb
 #
-# Csatorna nélkül az aktuális git-ág dönt: "main" -> stable, "preview" -> preview,
-# más ágon kötelező megadni.
+# Csatorna nélkül az ág dönt: "main" -> stable, "preview" -> preview, más ágon
+# kötelező megadni. Az ág a BUILD_BRANCH változóból (Build-GUI, git archive), ennek
+# hiányában az aktuális git-ágból jön.
 #
 # A stabil (retro-game-launcher) és az előzetes (retro-game-launcher-preview) csomag
 # külön csomagnév, programmappa, parancs, menübejegyzés és adatmappa alatt fut, ezért
@@ -22,7 +23,13 @@ cd "$PROJECT_ROOT"
 CHANNEL="${1:-}"
 
 if [ -z "$CHANNEL" ]; then
-  BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  # A Build-GUI git-módban a "git archive" kimenetéből, .git nélküli ideiglenes mappában
+  # futtat, ott a git nem tudja az ágat: az ág nevét a BUILD_BRANCH változóban adja át.
+  BRANCH="${BUILD_BRANCH:-}"
+
+  if [ -z "$BRANCH" ]; then
+    BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+  fi
 
   case "$BRANCH" in
     main) CHANNEL="stable" ;;
