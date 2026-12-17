@@ -4,7 +4,7 @@ Section: games
 Priority: optional
 Architecture: all
 Depends: python3 (>= 3.10), python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets
-Suggests: dosbox, wine, winetricks, fuseiso, gamescope, fluidsynth, fluid-soundfont-gm, udisks2
+Suggests: dosbox, wine, winetricks, fuseiso, gamescope, fluidsynth, fluid-soundfont-gm, alsa-utils, udisks2
 Maintainer: Gergely Szabó
 Description: Retro Game Launcher
  Egyszerű indítófelület DOSBox, Wine és natív Linux játékokhoz.
@@ -15,5 +15,5 @@ Description: Retro Game Launcher
  .
  A futtatókörnyezeteket (DOSBox, illetve Wine + DOSBox) a program első
  indításkor a felhasználó választása szerint telepíti, a csomag maga nem
- húzza be őket. A skálázáshoz gamescope, a MIDI-hanghoz fluidsynth és
- fluid-soundfont-gm ajánlott.
+ húzza be őket. A skálázáshoz gamescope, a MIDI-hanghoz fluidsynth,
+ fluid-soundfont-gm és alsa-utils ajánlott.

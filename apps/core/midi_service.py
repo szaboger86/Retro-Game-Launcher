@@ -26,6 +26,11 @@ logger = get_logger(__name__)
 
 SOUNDFONT = Path("/usr/share/sounds/sf2/FluidR3_GM.sf2")
 PACKAGES = ["fluidsynth", "fluid-soundfont-gm"]
+# Az alsa-utils aseqsend / aplaymidi parancsa küldi a "minden hang ki" jelzést
+# (apps/core/midi_reset.py): nélküle a beragadt hangok nem szűnnek meg. A FluidSynth
+# enélkül is szól, ezért az is_installed() nem követeli meg, de a telepítés felteszi.
+TOOLS_PACKAGE = "alsa-utils"
+TOOLS_BINARIES = ("aseqsend", "aplaymidi")
 LOG_FILE = APP_DATA_DIR / "fluidsynth.log"
 
 # -z a puffer mérete: 512-nél szaggatott, 1024-nél hibátlan volt (Lenovo LOQ, PipeWire).
@@ -96,6 +101,23 @@ def is_installed() -> bool:
     return not missing_packages(PACKAGES) and SOUNDFONT.is_file()
 
 
+def tools_installed() -> bool:
+    """Megvannak-e a beragadt hangok elengedéséhez kellő parancsok (alsa-utils)."""
+
+    return all(shutil.which(binary) for binary in TOOLS_BINARIES)
+
+
+def packages_to_install() -> list[str]:
+    """A MIDI-hez hiányzó csomagok (a FluidSynth, a hangkészlet és az alsa-utils)."""
+
+    missing = missing_packages(PACKAGES)
+
+    if not tools_installed():
+        missing.append(TOOLS_PACKAGE)
+
+    return missing
+
+
 def is_running() -> bool:
     result = subprocess.run(["pgrep", "-x", "fluidsynth"], capture_output=True)
     return result.returncode == 0
@@ -157,20 +179,87 @@ def autostart_enabled() -> bool:
     return result is not None and result.stdout.strip() == "enabled"
 
 
-def set_autostart(enabled: bool) -> bool:
-    """A szolgáltatás bejelentkezéskori indulásának be- / kikapcsolása (a futó példányt
-    nem érinti). Igaz, ha sikerült."""
+def service_masked() -> bool:
+    """Igaz, ha a szolgáltatás a felhasználónál le van tiltva (mask; lásd set_autostart)."""
 
-    result = _systemctl("enable" if enabled else "disable", SERVICE)
-    ok = result is not None and result.returncode == 0
+    result = _systemctl("is-enabled", SERVICE)
+    return result is not None and result.stdout.strip().startswith("masked")
+
+
+def set_autostart(enabled: bool) -> bool:
+    """
+    A szolgáltatás bejelentkezéskori indulásának be- / kikapcsolása (a futó példányt
+    nem érinti). Igaz, ha a kért állapot érvényes lett.
+
+    A Debian-csomag a szolgáltatást globálisan kapcsolja be
+    (/etc/systemd/user/default.target.wants): ilyenkor a `systemctl --user disable`
+    sikerrel (0) tér vissza, de nem csinál semmit, a szolgáltatás bejelentkezéskor
+    továbbra is elindul (2026-12-17). Ezért ha a disable után még be van kapcsolva,
+    felhasználói szinten letiltjuk (mask: ~/.config/systemd/user/fluidsynth.service
+    -> /dev/null). A launcher saját példánya (start()) ettől függetlenül indul.
+    """
+
+    if enabled:
+        _systemctl("unmask", SERVICE)
+
+        if not autostart_enabled():
+            _systemctl("enable", SERVICE)
+    else:
+        _systemctl("disable", SERVICE)
+
+        if autostart_enabled():
+            _systemctl("mask", SERVICE)
+
+    ok = autostart_enabled() == enabled
 
     if ok:
         logger.info("FluidSynth automatikus indulása bejelentkezéskor: %s", "be" if enabled else "ki")
     else:
-        logger.warning("A FluidSynth automatikus indulásának módosítása nem sikerült: %s",
-                       result.stderr.strip() if result is not None else "nincs systemctl")
+        logger.warning("A FluidSynth automatikus indulásának módosítása nem sikerült (is-enabled: %s)",
+                       _is_enabled_text())
 
     return ok
+
+
+def _is_enabled_text() -> str:
+    result = _systemctl("is-enabled", SERVICE)
+    return result.stdout.strip() if result is not None else "nincs systemctl"
+
+
+def enforce_play_only_autostart() -> None:
+    """
+    „MIDI csak játék közben”: a rendszer szolgáltatása ne induljon el bejelentkezéskor,
+    mert az első játék végéig foglalná a hangkimenetet. A launcher indulásakor fut.
+    """
+
+    from apps.core.app_settings import load_settings
+
+    if not bool(load_settings().get("midi_only_while_playing", True)):
+        return
+
+    if is_installed() and autostart_enabled():
+        logger.info("„MIDI csak játék közben”: a bejelentkezéskori indulás kikapcsolása")
+        set_autostart(False)
+
+
+def _restart_service_unit() -> None:
+    """
+    A szolgáltatás újraindítása. Letiltott (mask) szolgáltatás nem indítható újra:
+    ilyenkor leállítjuk, és a launcher saját példánya indul helyette.
+    """
+
+    if service_masked():
+        stop()
+
+        if not start():
+            raise RuntimeError(f"A FluidSynth nem indult újra. Részletek: {LOG_FILE}")
+        return
+
+    result = _systemctl("restart", SERVICE)
+
+    if result is None or result.returncode != 0:
+        detail = (result.stderr.strip() if result is not None else "") or "systemctl nem érhető el"
+        raise RuntimeError(f"A FluidSynth-szolgáltatás újraindítása nem sikerült: {detail}")
 
 
 def stop() -> bool:
@@ -295,7 +384,7 @@ def repair() -> str:
     hiba esetén RuntimeError.
     """
 
-    if service_active():
+    if service_active() and not service_masked():
         CONFIG_HOME.mkdir(parents=True, exist_ok=True)
 
         text = _user_config_text(configured_gain())
@@ -581,11 +670,7 @@ def apply_settings(gain: float | None = None, soundfont: str | Path | None = Non
         logger.info("MIDI-beállítás: %s (%s)", ", ".join(changes), USER_CONFIG)
 
         if service_active():
-            result = _systemctl("restart", SERVICE)
-
-            if result is None or result.returncode != 0:
-                detail = (result.stderr.strip() if result is not None else "") or "systemctl nem érhető el"
-                raise RuntimeError(f"A FluidSynth-szolgáltatás újraindítása nem sikerült: {detail}")
+            _restart_service_unit()
 
         return
 
@@ -610,12 +695,7 @@ def restart() -> None:
     """
 
     if service_active():
-        result = _systemctl("restart", SERVICE)
-
-        if result is None or result.returncode != 0:
-            detail = (result.stderr.strip() if result is not None else "") or "systemctl nem érhető el"
-            raise RuntimeError(f"A FluidSynth-szolgáltatás újraindítása nem sikerült: {detail}")
-
+        _restart_service_unit()
         logger.info("A FluidSynth-szolgáltatás újraindítva.")
         return
 

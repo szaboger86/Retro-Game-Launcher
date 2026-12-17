@@ -37,6 +37,7 @@ from apps.version_info import APP_DISPLAY_NAME, APP_ID
 # Main_Window_parts:
 
 from apps.ui.main_window_parts.menus import setup_menus
+from apps.core import midi_service
 from apps.ui.main_window_parts.statusbar import setup_status_bar
 from apps.ui.main_window_parts.central_view import setup_central_view
 from apps.ui.main_window_parts.game_list import (
@@ -110,6 +111,12 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle(title)
         self._restore_window_geometry()
+
+        # „MIDI csak játék közben”: a FluidSynth-szolgáltatás ne induljon el bejelentkezéskor.
+        try:
+            midi_service.enforce_play_only_autostart()
+        except OSError as error:
+            logger.warning("A MIDI bejelentkezéskori indulásának ellenőrzése nem sikerült: %s", error)
 
         setup_menus(self)
         setup_status_bar(self)
@@ -428,5 +435,6 @@ class MainWindow(QMainWindow):
         except OSError as error:
             logger.warning("Az ablakméret mentése nem sikerült: %s", error)
 
+        self.status_midi_timer.stop()
         super().closeEvent(event)
 

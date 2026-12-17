@@ -75,6 +75,10 @@ _SYSTEM = {
     "services.exe", "winedevice.exe", "plugplay.exe", "explorer.exe", "svchost.exe",
     "rpcss.exe", "conhost.exe", "winemenubuilder.exe", "start.exe", "tabtip.exe",
     "wineboot.exe", "mscorsvw.exe",
+    # Proton (umu): a steam.exe indítja a programot, a xalia.exe az akadálymentesítési
+    # segédje; a játék után is futhatnak, és nélkülük a figyelő a végtelenségig várna
+    # (a FluidSynth nem állna le). Ugyanez a lista: apps/core/wine_settings.py.
+    "steam.exe", "xalia.exe",
 }
 
 

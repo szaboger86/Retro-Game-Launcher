@@ -212,6 +212,10 @@ DEPENDENCIES: tuple[Dependency, ...] = (
         "MIDI-hang a DOS-os játékokhoz (a hangkészlettel együtt)", GROUP_DOS,
         checker=fluidsynth_support, extra_packages=("fluid-soundfont-gm",),
     ),
+    Dependency(
+        "alsa-utils", "ALSA MIDI-eszközök", "aseqsend", "alsa-utils", OPTIONAL,
+        "A játék után beragadt MIDI-hangok elengedése (aseqsend)", GROUP_DOS,
+    ),
 )
 
 

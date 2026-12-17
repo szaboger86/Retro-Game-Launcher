@@ -352,10 +352,14 @@ class SettingsDialog(QDialog):
         )
         self.midi_no_autostart_check.setToolTip(
             "A rendszer FluidSynth-szolgáltatása (systemctl --user enable/disable fluidsynth). "
-            "Ha bejelentkezéskor elindul, az első játékig foglalhatja a hangkimenetet."
+            "Ha bejelentkezéskor elindul, az első játékig foglalhatja a hangkimenetet.\n"
+            "A „MIDI csak játék közben” mellett mindig ki van kapcsolva (systemctl --user mask)."
         )
         self.midi_no_autostart_check.setChecked(not self._initial_autostart)
-        self.midi_no_autostart_check.setEnabled(midi_service.is_installed())
+        self._midi_installed = midi_service.is_installed()
+        # „MIDI csak játék közben” mellett a bejelentkezéskori indulás mindig ki van kapcsolva.
+        self.midi_only_playing_check.toggled.connect(self._sync_midi_autostart_check)
+        self._sync_midi_autostart_check(self.midi_only_playing_check.isChecked())
 
         midi_box = QGroupBox("MIDI")
         midi_layout = QVBoxLayout(midi_box)
@@ -383,6 +387,12 @@ class SettingsDialog(QDialog):
 
         return page
 
+    def _sync_midi_autostart_check(self, only_while_playing: bool) -> None:
+        if only_while_playing:
+            self.midi_no_autostart_check.setChecked(True)
+
+        self.midi_no_autostart_check.setEnabled(self._midi_installed and not only_while_playing)
+
     def _refresh_midi_status(self) -> None:
         installing = self._install_process is not None and self._install_process.poll() is None
 
@@ -398,6 +408,8 @@ class SettingsDialog(QDialog):
         running = status != midi_service.STATUS_STOPPED
         silent = status == midi_service.STATUS_SILENT
 
+        tools = midi_service.tools_installed()
+
         if installing:
             text = "Telepítés folyamatban a terminálban..."
         elif not installed:
@@ -409,8 +421,18 @@ class SettingsDialog(QDialog):
         else:
             text = "Telepítve, a szolgáltatás nem fut."
 
+        if installed and not tools and not installing:
+            text += (
+                f"\nHiányzik az {midi_service.TOOLS_PACKAGE} csomag: a játék után beragadt "
+                "hangok nem szűnnek meg."
+            )
+
         self.midi_status_label.setText(text)
-        self.midi_install_button.setVisible(not installed)
+        self.midi_install_button.setText(
+            "MIDI lejátszás támogatás telepítése" if not installed
+            else f"Hiányzó csomag telepítése ({midi_service.TOOLS_PACKAGE})"
+        )
+        self.midi_install_button.setVisible(not installed or not tools)
         self.midi_install_button.setEnabled(not installing)
         self.midi_repair_button.setVisible(installed and silent)
         self.midi_start_button.setVisible(installed)
@@ -423,14 +445,15 @@ class SettingsDialog(QDialog):
         self.midi_stop_button.setEnabled(running)
 
     def _install_midi(self) -> None:
-        process = install_packages_in_terminal(midi_service.PACKAGES)
+        packages = midi_service.packages_to_install() or midi_service.PACKAGES
+        process = install_packages_in_terminal(packages)
 
         if process is None:
             QMessageBox.warning(
                 self,
                 "Nincs terminál",
                 "Nem található terminálemulátor (Konsole, GNOME Terminal vagy xterm).\n\n"
-                "Telepítsd kézzel:\nsudo apt install " + " ".join(midi_service.PACKAGES),
+                "Telepítsd kézzel:\nsudo apt install " + " ".join(packages),
             )
             return
 
@@ -553,7 +576,7 @@ class SettingsDialog(QDialog):
         want_autostart = not self.midi_no_autostart_check.isChecked()
 
         if (
-            self.midi_no_autostart_check.isEnabled()
+            self._midi_installed
             and want_autostart != self._initial_autostart
             and not midi_service.set_autostart(want_autostart)
         ):

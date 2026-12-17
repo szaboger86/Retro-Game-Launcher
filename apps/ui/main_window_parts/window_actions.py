@@ -42,6 +42,11 @@ def open_settings(window):
     # kilépéskori felszabadításnál szegmentálási hibát okozott, 2026-11-20).
     dialog.deleteLater()
 
+    # A MIDI-gombok (indítás / leállítás) mentés nélkül is változtathattak az állapoton.
+    from apps.ui.main_window_parts.statusbar import update_midi_status
+
+    update_midi_status(window)
+
     if accepted:
         from apps.core.app_settings import load_settings
         from apps.ui.theme import apply_theme
