@@ -41,7 +41,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QVBoxLayout,
     QWidget,
-    QTableWidget,
     QHeaderView,
     QAbstractItemView,
     QStackedWidget,
@@ -55,6 +54,7 @@ from apps.ui.main_window_parts.game_card_delegate import GameCardDelegate
 
 from apps.ui.main_window_parts.game_helpers import game_type_label
 from apps.ui.main_window_parts.game_grid import GameGrid
+from apps.ui.main_window_parts.game_table import GameTable
 from apps.ui.main_window_parts.game_list import (
     remember_group_state,
     select_all_games,
@@ -101,15 +101,14 @@ def setup_central_view(window):
     exit_hint = QLabel("Kilépéshez írd be: exit")
     exit_hint.setStyleSheet("font-size: 12px;")
 
-    window.games_table = QTableWidget()
+    window.games_table = GameTable()
     window.games_table.setColumnCount(3)
     window.games_table.setHorizontalHeaderLabels(["Név", "Típus", "Művelet"])
     window.games_table.setMinimumHeight(220)
 
     window.games_table.verticalHeader().setVisible(False)
-    # A név előtti ikon mérete; a sorok ehhez igazodnak.
+    # A név előtti ikon mérete; a sormagasság (game_table.py) ehhez igazodik.
     window.games_table.setIconSize(QSize(32, 32))
-    window.games_table.verticalHeader().setDefaultSectionSize(40)
     window.games_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     window.games_table.setSelectionBehavior(QAbstractItemView.SelectRows)
     # Több játék is kijelölhető (egérrel húzva, Ctrl/Shift+kattintással, Ctrl+A), így

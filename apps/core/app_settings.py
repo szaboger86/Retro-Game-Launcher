@@ -23,6 +23,8 @@ THEMES = ("dark", "light")
 DEFAULT_SETTINGS = {
     "view_mode": VIEW_GRID,
     "theme": "dark",
+    # Ragyogó, kiemelkedő kijelölés mindkét nézetben; kikapcsolva egyszerű színes keret.
+    "glow_selection": True,
     "first_run_done": False,  # az első indítási varázsló már lefutott-e
     # Az első lépések varázslóban választott játéktípus: "dos" vagy "windows_dos" (None: még nem választott).
     "game_support": None,
@@ -81,6 +83,9 @@ def load_settings() -> dict:
 
     if not isinstance(settings.get("list_sort_descending"), bool):
         settings["list_sort_descending"] = DEFAULT_SETTINGS["list_sort_descending"]
+
+    if not isinstance(settings.get("glow_selection"), bool):
+        settings["glow_selection"] = DEFAULT_SETTINGS["glow_selection"]
 
     if settings.get("theme") not in THEMES:
         settings["theme"] = DEFAULT_SETTINGS["theme"]

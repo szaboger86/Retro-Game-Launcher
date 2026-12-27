@@ -177,7 +177,7 @@ def _fill_views(window):
 
         window.games_table.setItem(row, 0, name_item)
         window.games_table.setItem(row, 1, type_item)
-        window.games_table.setCellWidget(row, 2, launch_button)
+        window.games_table.set_row_button(row, 2, launch_button)
 
     _fill_grid(window)
     window._update_status_bar()
@@ -241,7 +241,10 @@ def apply_view_mode(window):
     """A beállított nézetet (rács / lista) jeleníti meg; a kijelölést átviszi."""
 
     row = current_row(window)
-    list_mode = load_settings()["view_mode"] == VIEW_LIST
+    settings = load_settings()
+    list_mode = settings["view_mode"] == VIEW_LIST
+    window.games_table.set_glow(settings["glow_selection"])
+    window.games_grid.set_glow(settings["glow_selection"])
     window.games_stack.setCurrentIndex(0 if list_mode else 1)
 
     if hasattr(window, "view_list_button"):

@@ -157,6 +157,14 @@ class SettingsDialog(QDialog):
         theme_layout.addWidget(self.dark_radio)
         theme_layout.addWidget(self.light_radio)
 
+        self.glow_check = QCheckBox("Ragyogó, kiemelkedő kijelölés")
+        self.glow_check.setToolTip(
+            "A kijelölt és a rámutatott játék ragyogó keretet kap és kissé megemelkedik, "
+            "a Miniatűr és a Lista nézetben is. Kikapcsolva egyszerű színes keret jelöli."
+        )
+        self.glow_check.setChecked(self._settings["glow_selection"])
+        theme_layout.addWidget(self.glow_check)
+
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.addWidget(view_box)
@@ -574,6 +582,7 @@ class SettingsDialog(QDialog):
     def _accept(self) -> None:
         self._settings["view_mode"] = VIEW_LIST if self.list_radio.isChecked() else VIEW_GRID
         self._settings["theme"] = THEME_LIGHT if self.light_radio.isChecked() else THEME_DARK
+        self._settings["glow_selection"] = self.glow_check.isChecked()
         self._settings["grid_group_by"] = next(
             (mode for mode, radio in self.group_radios.items() if radio.isChecked()), "none"
         )

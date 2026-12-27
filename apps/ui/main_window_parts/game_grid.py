@@ -2,7 +2,8 @@
 Miniatűr (rács) nézet csoportosítással
 
 Egyetlen QListWidget (ikonmód): csoportosításkor a csoportok előtt teljes szélességű
-fejlécsor áll (név, darabszám, ▸/▾), a fejlécre kattintva a csoport összecsukódik.
+fejlécsor áll (név, darabszám, ▸/▾), a fejlécre kattintva a csoport összecsukódik;
+a kártyái közben elhalványulnak, kinyitáskor fokozatosan jelennek meg.
 A fejléc a sor teljes szélességét kitölti, ezért a kártyák mindig új sorban kezdődnek.
 
 A rács sorai így nem esnek egybe a window.games indexeivel: minden kártya a saját
@@ -13,7 +14,7 @@ from __future__ import annotations
 
 from functools import cmp_to_key
 
-from PySide6.QtCore import QCollator, QLocale, QSize, Qt, Signal
+from PySide6.QtCore import QCollator, QEasingCurve, QLocale, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtWidgets import QAbstractItemView, QListView, QListWidget, QListWidgetItem
 
 from apps.ui.main_window_parts.game_card_delegate import (
@@ -40,7 +41,11 @@ GROUP_MODES = (
 
 GAME_INDEX_ROLE = Qt.ItemDataRole.UserRole + 10
 
+# A kártya csoportjának neve (csoportosítás nélkül nincs).
+CARD_GROUP_ROLE = Qt.ItemDataRole.UserRole + 11
+
 HEADER_HEIGHT = 38
+FADE_MS = 260
 
 _OTHER_LETTER = "#"
 
@@ -74,6 +79,9 @@ class GameGrid(QListWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
 
+        self._fades: dict[str, QVariantAnimation] = {}  # a most nyíló / csukódó csoportok
+        self.fade_cache: dict[int, object] = {}  # sor -> a kártya kész képe áttűnéskor
+
         self.setViewMode(QListView.ViewMode.IconMode)
         self.setResizeMode(QListView.ResizeMode.Adjust)
         self.setMovement(QListView.Movement.Static)
@@ -91,6 +99,7 @@ class GameGrid(QListWidget):
         csoportosításkor csoportonként, a csoporton belül ugyanebben a sorrendben.
         """
 
+        self._stop_fades()
         self.clear()
 
         if mode not in (GROUP_TYPE, GROUP_LETTER):
@@ -114,11 +123,18 @@ class GameGrid(QListWidget):
 
             for index in members:
                 self._add_card(make_item(games[index]), index)
+                self.item(self.count() - 1).setData(CARD_GROUP_ROLE, key)
                 self.setRowHidden(self.count() - 1, is_collapsed)
 
     def _add_card(self, item: QListWidgetItem, game_index: int) -> None:
         item.setData(GAME_INDEX_ROLE, game_index)
         self.addItem(item)
+
+    def set_glow(self, enabled: bool) -> None:
+        """Ragyogó, kiemelkedő kijelölés; kikapcsolva egyszerű színes keret."""
+
+        self.itemDelegate().glow = enabled
+        self.viewport().update()
 
     # --- csoportok -------------------------------------------------------
 
@@ -132,19 +148,75 @@ class GameGrid(QListWidget):
         collapsed = not bool(header.data(COLLAPSED_ROLE))
         header.setData(COLLAPSED_ROLE, collapsed)
 
-        row = header_row + 1
+        if collapsed:
+            self._deselect_group(key)
+        else:
+            self._set_group_hidden(key, False)
 
-        while row < self.count() and self.item(row).data(GROUP_ROLE) is None:
-            self.setRowHidden(row, collapsed)
-
-            # Az összecsukott csoport kártyája nem maradhat kijelölve.
-            if collapsed and self.item(row).isSelected():
-                self.setCurrentRow(-1)
-                self.clearSelection()
-
-            row += 1
-
+        self._start_fade(key, collapsed)
         self.group_toggled.emit(key, collapsed)
+
+    def _group_rows(self, key: str) -> list[int]:
+        return [
+            row for row in range(self.count()) if self.item(row).data(CARD_GROUP_ROLE) == key
+        ]
+
+    def _deselect_group(self, key: str) -> None:
+        # Az összecsukott csoport kártyája nem maradhat kijelölve.
+        if any(self.item(row).isSelected() for row in self._group_rows(key)):
+            self.setCurrentRow(-1)
+            self.clearSelection()
+
+    def _set_group_hidden(self, key: str, hidden: bool) -> None:
+        for row in self._group_rows(key):
+            self.setRowHidden(row, hidden)
+
+    # --- áttűnés ---------------------------------------------------------
+
+    def card_opacity(self, index) -> float:
+        """A kártya átlátszósága; 1, ha a csoportja nem épp nyílik vagy csukódik."""
+
+        fade = self._fades.get(index.data(CARD_GROUP_ROLE))
+        return float(fade.currentValue()) if fade is not None else 1.0
+
+    def _start_fade(self, key: str, collapsed: bool) -> None:
+        # Gyors oda-vissza kattintáskor onnan folytatja, ahol az előző tartott.
+        previous = self._fades.pop(key, None)
+        start = float(previous.currentValue()) if previous is not None else float(collapsed)
+
+        if previous is not None:
+            previous.stop()
+            previous.deleteLater()
+
+        fade = QVariantAnimation(self)
+        fade.setDuration(FADE_MS)
+        fade.setEasingCurve(QEasingCurve.Type.InOutQuad)
+        fade.setStartValue(start)
+        fade.setEndValue(0.0 if collapsed else 1.0)
+        fade.valueChanged.connect(lambda _value: self.viewport().update())
+        fade.finished.connect(lambda: self._finish_fade(key, collapsed))
+        self._fades[key] = fade
+        self.fade_cache.clear()
+        fade.start()
+
+    def _finish_fade(self, key: str, collapsed: bool) -> None:
+        self._fades.pop(key).deleteLater()
+        self.fade_cache.clear()
+
+        if collapsed:
+            # Halványulás közben még rá lehetett kattintani egy kártyára.
+            self._deselect_group(key)
+            self._set_group_hidden(key, True)
+
+        self.viewport().update()
+
+    def _stop_fades(self) -> None:
+        for fade in self._fades.values():
+            fade.stop()
+            fade.deleteLater()
+
+        self._fades.clear()
+        self.fade_cache.clear()
 
     def _header_row(self, key: str) -> int:
         for row in range(self.count()):
