@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
 )
 from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QButtonGroup
 
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
@@ -60,7 +61,7 @@ from apps.ui.main_window_parts.game_card_delegate import (
 )
 
 from apps.ui.main_window_parts.game_helpers import game_type_label
-from apps.ui.main_window_parts.game_list import sort_games_by
+from apps.ui.main_window_parts.game_list import select_all_games, sort_games_by
 
 
 def _set_view_mode(window, mode: str) -> None:
@@ -113,7 +114,9 @@ def setup_central_view(window):
     window.games_table.verticalHeader().setDefaultSectionSize(40)
     window.games_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     window.games_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-    window.games_table.setSelectionMode(QAbstractItemView.SingleSelection)
+    # Több játék is kijelölhető (egérrel húzva, Ctrl/Shift+kattintással, Ctrl+A), így
+    # egyszerre távolíthatók el. A rácsnézetben továbbra is egy a kijelölés.
+    window.games_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
 
     header = window.games_table.horizontalHeader()
     header.setSectionResizeMode(0, QHeaderView.Stretch)
@@ -170,6 +173,14 @@ def setup_central_view(window):
     window.delete_button.setMinimumHeight(20)
     window.delete_button.setFixedWidth(180)
     window.delete_button.clicked.connect(window._delete_selected_game)
+
+    select_all_shortcut = QShortcut(QKeySequence.StandardKey.SelectAll, window)
+    select_all_shortcut.activated.connect(lambda: select_all_games(window))
+
+    # Delete: a kijelölt játék(ok) eltávolítása (megerősítést kér), csak a játéklistán állva.
+    delete_shortcut = QShortcut(QKeySequence.StandardKey.Delete, window.games_stack)
+    delete_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+    delete_shortcut.activated.connect(window._delete_selected_game)
 
     layout.addWidget(title_label)
     layout.addWidget(window.empty_label)

@@ -20,7 +20,7 @@
 
 from functools import cmp_to_key
 
-from PySide6.QtCore import QCollator, QLocale, Qt
+from PySide6.QtCore import QCollator, QItemSelectionModel, QLocale, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QListWidgetItem, QMenu, QPushButton, QTableWidgetItem
 
@@ -114,15 +114,27 @@ def sort_games_by(window, column: int, order: Qt.SortOrder) -> None:
     save_settings(settings)
 
     row = current_row(window)
-    selected_game = window.games[row] if 0 <= row < len(window.games) else None
+    current_game = window.games[row] if 0 <= row < len(window.games) else None
+    selected_games = [window.games[index] for index in selected_rows(window)]
 
     window.games = _sort_games(window.games, column, descending)
     _fill_views(window)
 
-    if selected_game is not None:
-        new_row = next(index for index, game in enumerate(window.games) if game is selected_game)
-        window.games_table.selectRow(new_row)
-        window.games_grid.setCurrentRow(new_row)
+    if current_game is None:
+        return
+
+    def new_row(game) -> int:
+        return next(index for index, other in enumerate(window.games) if other is game)
+
+    window.games_grid.setCurrentRow(new_row(current_game))
+    window.games_table.setCurrentCell(new_row(current_game), 0)
+    selection = window.games_table.selectionModel()
+
+    for game in selected_games:
+        selection.select(
+            window.games_table.model().index(new_row(game), 0),
+            QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows,
+        )
 
 
 def _fill_views(window):
@@ -203,7 +215,45 @@ def current_row(window) -> int:
     if window.games_stack.currentWidget() is window.games_grid:
         return window.games_grid.currentRow()
 
-    return window.games_table.currentRow()
+    # Listanézetben több sor is kijelölhető: az aktuális sor, ha ki van jelölve,
+    # különben az első kijelölt (Ctrl+kattintással az aktuálisat is ki lehet venni).
+    rows = selected_rows(window)
+
+    if not rows:
+        return -1
+
+    current = window.games_table.currentRow()
+    return current if current in rows else rows[0]
+
+
+def selected_rows(window) -> list[int]:
+    """
+    A kijelölt játékok sorai növekvő sorrendben. Több csak listanézetben lehet
+    (egérrel húzva, Ctrl/Shift+kattintással vagy Ctrl+A-val); rácsnézetben legfeljebb egy.
+    """
+
+    if window.games_stack.currentWidget() is window.games_grid:
+        row = window.games_grid.currentRow()
+        return [row] if 0 <= row < len(window.games) else []
+
+    selection = window.games_table.selectionModel()
+
+    if selection is None:
+        return []
+
+    return sorted(
+        index.row() for index in selection.selectedRows() if 0 <= index.row() < len(window.games)
+    )
+
+
+def select_all_games(window) -> None:
+    """Ctrl+A: listanézetben az összes játék kijelölése (rácsnézetben nincs többes kijelölés)."""
+
+    if window.games_stack.currentWidget() is not window.games_table:
+        return
+
+    window.games_table.setFocus()
+    window.games_table.selectAll()
 
 
 def setup_game_list_context_menu(window):
