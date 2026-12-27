@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, Qt, QTimer, QUrl
+from PySide6.QtCore import QLocale, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QRadioButton,
@@ -31,6 +32,7 @@ from apps.core.logger import CLEANUP_LABELS, CLEANUP_MODES, LOG_AREAS, apply_log
 from apps.core.wine_settings import WINE_PREFIXES_DIR
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
 from apps.ui.theme import THEME_DARK, THEME_LIGHT
+from apps.ui.ui_icons import ui_icon
 from apps.ui.main_window_parts.game_grid import GROUP_MODES
 from apps.core.system_packages import install_packages_in_terminal
 from apps.ui.wine_prefix_page import WinePrefixPage
@@ -61,16 +63,17 @@ class SettingsDialog(QDialog):
         self._settings = load_settings()
 
         self.category_list = QListWidget()
-        self.category_list.setFixedWidth(140)
+        self.category_list.setFixedWidth(150)
+        self.category_list.setIconSize(QSize(20, 20))
 
         self.pages = QStackedWidget()
 
-        self._add_category("Általános", self._build_general_page())
-        self._add_category("Megjelenés", self._build_appearance_page())
-        self._add_category("Hang", self._build_sound_page())
+        self._add_category("Általános", "settings", self._build_general_page())
+        self._add_category("Megjelenés", "palette", self._build_appearance_page())
+        self._add_category("Hang", "sound", self._build_sound_page())
         self.wine_page = WinePrefixPage()
-        self._add_category("Wine", self.wine_page)
-        self._add_category("Naplózás", self._build_logging_page())
+        self._add_category("Wine", "wine", self.wine_page)
+        self._add_category("Naplózás", "log", self._build_logging_page())
 
         self.category_list.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.category_list.setCurrentRow(1)
@@ -111,8 +114,8 @@ class SettingsDialog(QDialog):
         self._status_timer.stop()
         super().done(result)
 
-    def _add_category(self, title: str, page: QWidget) -> None:
-        self.category_list.addItem(title)
+    def _add_category(self, title: str, icon_name: str, page: QWidget) -> None:
+        self.category_list.addItem(QListWidgetItem(ui_icon(icon_name), title))
         self.pages.addWidget(page)
 
     def _build_appearance_page(self) -> QWidget:

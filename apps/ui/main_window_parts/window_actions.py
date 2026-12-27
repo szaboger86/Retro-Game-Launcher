@@ -50,8 +50,10 @@ def open_settings(window):
     if accepted:
         from apps.core.app_settings import load_settings
         from apps.ui.theme import apply_theme
+        from apps.ui.ui_icons import refresh_action_icons
 
         apply_theme(load_settings()["theme"])
+        refresh_action_icons(window)
         refresh_grid(window)
         apply_view_mode(window)
 
