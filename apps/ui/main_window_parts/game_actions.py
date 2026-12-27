@@ -54,7 +54,8 @@ from apps.core.game_store import (
     save_games,
 )
 
-from apps.ui.add_game_wizard import AddGameWizard
+from apps.ui.add_game_wizard import DOS_FOLDER_RESULT, AddGameWizard
+from apps.ui.dos_import_dialog import DosImportDialog
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
 from apps.core import cnc_ddraw, kwin_rules
@@ -359,8 +360,13 @@ def open_add_game_dialog(window):
     """
 
     wizard = AddGameWizard(window)
+    result = wizard.exec()
 
-    if wizard.exec() != QWizard.Accepted:
+    if result == DOS_FOLDER_RESULT:
+        import_dos_folder(window)
+        return
+
+    if result != QWizard.Accepted:
         return
 
     game_data = wizard.get_game_data()
@@ -478,6 +484,33 @@ def open_add_game_dialog(window):
     save_games(games)
 
     window._reload_games()
+
+
+def import_dos_folder(window):
+    """DOS-os játékok felvétele egy egész gyűjtőmappából (minden almappa egy játék)."""
+
+    dialog = DosImportDialog(window)
+
+    if dialog.exec() != QDialog.Accepted:
+        return
+
+    new_games = dialog.new_games()
+
+    if not new_games:
+        return
+
+    games = load_games()
+    games.extend(new_games)
+    save_games(games)
+    logger.info("DOS-játékok felvéve mappából: %s", ", ".join(game["name"] for game in new_games))
+
+    window._reload_games()
+
+    QMessageBox.information(
+        window,
+        "DOS-játékok felvéve",
+        f"{len(new_games)} DOS-os játék bekerült a listába.",
+    )
 
 
 def selected_game(window):

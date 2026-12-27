@@ -258,3 +258,44 @@ def find_dos_game(game_name: str, extra_dir: str | Path | None = None) -> tuple[
 
     logger.info("DOS-os játék megtalálva név alapján (%s): %s", game_name, executable)
     return folder, executable
+
+
+def display_name_from_folder(folder_name: str) -> str:
+    """
+    Játéknév a mappa nevéből, a felvételkor szerkeszthető kiindulásként:
+    "lionking" -> "Lionking", "gta" -> "GTA", "Prince2" -> "Prince 2", "DUKE3D" marad.
+    """
+
+    name = re.sub(r"[_.]+", " ", str(folder_name)).strip()
+
+    if name.islower():
+        # A rövid nevek többnyire rövidítések ("gta" -> "GTA").
+        name = name.upper() if len(name) <= 3 else name[:1].upper() + name[1:]
+
+    # Szóköz a betűk és a záró sorszám közé ("Doom2" -> "Doom 2"), a csupa nagybetűs
+    # rövidítéseket (DUKE3D, F22) nem bontja.
+    if not name.isupper():
+        name = re.sub(r"(?<=[a-z])(?=[0-9]+$)", " ", name)
+
+    return name or str(folder_name)
+
+
+def scan_dos_collection(root: str | Path) -> list[tuple[Path, Path | None]]:
+    """
+    A gyűjtőmappa minden almappája egy játék: (mappa, indítófájl vagy None) párok,
+    a mappák neve szerint ABC-sorrendben. A gyűjtőmappa saját fájljai nem számítanak.
+    """
+
+    root = Path(root)
+
+    try:
+        folders = sorted((path for path in root.iterdir() if path.is_dir()), key=lambda path: path.name.casefold())
+    except OSError as error:
+        logger.warning("A DOS-gyűjtőmappa nem olvasható (%s): %s", root, error)
+        return []
+
+    return [
+        (folder, find_dos_executable(folder, display_name_from_folder(folder.name)))
+        for folder in folders
+        if not folder.name.startswith(".")
+    ]

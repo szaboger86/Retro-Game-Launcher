@@ -66,7 +66,17 @@ GAME_KINDS = [
         "DOSBox",
         "DOS-os játék, amit DOSBox futtat (többnyire .exe).",
     ),
+    (
+        "dos_folder",
+        "DOS-játékok egész mappából",
+        "A DOS-os játékok gyűjtőmappájának (pl. ~/Games/DOS) minden almappája egy játék: "
+        "egyszerre felveszi őket, az indítófájlokat a launcher keresi meg.",
+    ),
 ]
+
+# A varázsló ezzel az eredménnyel zárul, ha a "DOS-játékok egész mappából" típust választották:
+# ilyenkor a mappás felvétel ablaka nyílik meg helyette.
+DOS_FOLDER_RESULT = 2
 
 
 class TypePage(QWizardPage):
@@ -100,6 +110,13 @@ class TypePage(QWizardPage):
         self.setLayout(layout)
 
         self._buttons["standalone"].setChecked(True)
+
+    def validatePage(self) -> bool:
+        if self.selected_kind() == "dos_folder":
+            self.wizard().done(DOS_FOLDER_RESULT)
+            return False
+
+        return True
 
     def selected_kind(self) -> str:
         for kind, button in self._buttons.items():

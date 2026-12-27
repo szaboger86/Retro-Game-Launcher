@@ -19,6 +19,8 @@
 
 from PySide6.QtGui import QAction
 
+from apps.ui.main_window_parts.game_actions import import_dos_folder
+
 
 def setup_menus(window):
     """A főablak menüsorának felépítése."""
@@ -27,6 +29,11 @@ def setup_menus(window):
 
     # ---- Fájl menü -------
     file_menu = menubar.addMenu("Fájl")
+
+    dos_folder_action = file_menu.addAction("DOS-játékok felvétele mappából...")
+    dos_folder_action.triggered.connect(lambda: import_dos_folder(window))
+
+    file_menu.addSeparator()
 
     save_games_action = file_menu.addAction("Játéklista mentése...")
     save_games_action.triggered.connect(window._export_games)
