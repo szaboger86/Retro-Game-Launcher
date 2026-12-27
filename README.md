@@ -1,201 +1,129 @@
 # Retro Game Launcher
 
-**Státusz:** korai, működő prototípus
+Egyszerű, áttekinthető játékindító Linuxra: egy helyről indítja a DOS-os (DOSBox), a Windowsos (Wine) és a natív Linuxos játékaidat.
 
-A Retro Game Launcher egy egyszerű, PySide6 alapú Linuxos alkalmazás retro játékok kezeléséhez és indításához.
+![A Retro Game Launcher főablaka, Miniatűr nézet](docs/images/miniatur-nezet.png)
 
-> **Megjegyzés az AI-közreműködésről:** A kód nagy része AI (Claude) segítségével
-> készült, emberi tervezés, irányítás és folyamatos ellenőrzés mellett. A
-> funkcionalitásért és a projekt irányáért a szerző felel.
+**Verzió:** 0.4.0, stabil (`main`) ág · **Állapot:** korai, de már használható
 
-**A cél nem egy teljes Lutris-klón, hanem egy könnyen átlátható, saját használatra kényelmes launcher, amellyel DOSBox, Wine és natív Linux játékok vehetők fel egy helyi játéklistába, majd onnan közvetlenül indíthatók.**
+A cél nem egy teljes Lutris-klón, hanem egy könnyen kezelhető, saját használatra kényelmes program. Amit ismer, azt magától beállítja, amit nem, arra rákérdez.
 
+> A legújabb funkciók a `dev` ágon készülnek. Ez a leírás a `main` ágon lévő változatról szól.
 
+## Mit tud?
 
-## Következő lépések
-  - `GitHub Release alapú .deb terjesztés`
-  - `telepítés utáni repository-beállítás a későbbi automatikus frissítésekhez`
+### Játéklista
 
+- **Miniatűr nézet** borítóképes kártyákkal és **Lista nézet** táblázattal.
+- Sötét és világos téma.
+- Játéknév, ikon, leírás és demó / teljes kiadás jelölése.
+- A játéklista fájlba menthető és visszatölthető.
 
+![Lista nézet](docs/images/lista-nezet.png)
 
-## Jelenlegi állapot
+### Játékok felvétele és indítása
 
-A projekt jelenleg korai, de már használható prototípus állapotban van.
+- Varázsló az új játékokhoz: telepített játékhoz, telepítőhöz és ISO lemezképhez is.
+- Menübejegyzés és asztali ikon készítése, a játék eltávolításakor ezek törlése.
+- Az első indításkor varázsló segít a hiányzó programok telepítésében.
 
-A jelenleg működő fő funkciók:
+### Windowsos játékok (Wine)
 
-- PySide6 alapú grafikus főablak
-- felvett játékok táblázatos megjelenítése
-- játék hozzáadása varázslóval
-- játék neve, indítófájlja, ikonja és indítási típusa megadható
+- Játékonként külön Wine-prefix, automatikus alapbeállításokkal.
+- Kész profilok: Crysis, Harry Potter, DCCD002.
+- Ha egy profil saját Wine-verziót kér, a program beszerzi.
+- ISO lemezképek felcsatolása.
 
-- támogatott indítási típusok:
-  - natív Linux indítás
-  - DOSBox
-  - Wine
-  - egyedi parancs előkészítve / későbbi bővítésre
+### Hang és hibakeresés
 
-- játék indítása a listából
-- játék indítása dupla kattintással
-- játék eltávolítása a launcher listából
-- menübejegyzés és asztali ikon létrehozása
-- létrehozott `.desktop` fájlok törlése játék eltávolításakor
-- játéklista automatikus mentése helyi JSON fájlba
-- játéklista automatikus betöltése induláskor
-- játék tulajdonságainak módosítása külön Tulajdonságok ablakban
-- játék neve, elérési útja és ikonja utólag módosítható
-- indítási típus megjelenítése csak olvasható mezőként a Tulajdonságok ablakban
-- Tulajdonságok ablak elérhető a Fájl menüből és jobb kattintással a játéklistán
-
-
-- `Fájl → Játéklista mentése...`
-- `Fájl → Játéklista betöltése...`
-- `Fájl → Játéklista törlése...`
-
-- állapotsor játékdarabszámmal és méretadatokkal
-- `Súgó → Névjegy`
-- modulokra bontott főablak-kód
-
-## Adattárolás
-
-A launcher a felvett játékokat helyi JSON fájlban tárolja.
-
-Alapértelmezett hely:
-
-```text
-~/.local/share/retro-game-launcher/games.json
-```
-
-A játéklista kézzel is menthető és visszatölthető a Fájl menüből. Ez újratelepítés vagy rendszerköltöztetés esetén hasznos.
-
-Fontos: a játéklista mentése csak a launcher adatait menti, magukat a játékfájlokat nem. A visszatöltött lista akkor működik azonnal, ha a játékok ugyanazon az útvonalon elérhetők.
-
-## Generált indítók
-
-A létrehozott alkalmazásmenü-indítók helye:
-
-```text
-~/.local/share/applications/
-```
-
-Az asztali ikonok a felhasználó asztalára kerülnek, ha a játék hozzáadásakor ez be van jelölve.
+- MIDI-zene FluidSynth-tel.
+- A napló a programból megnyitható.
+- Beépített, szerkeszthető súgó (F1).
 
 ## Követelmények
 
-- Python 3
-- PySide6
-- Linux asztali környezet
-- DOSBox DOS-os játékokhoz
-- Wine Windowsos játékokhoz
+- Linux asztali környezet (a csomag Debian alapú rendszerre készül)
+- Python 3.10 vagy újabb és PySide6
 
-## Virtuális környezet telepítése
+A játékokhoz, igény szerint:
+
+| Program | Mire kell? |
+|---|---|
+| DOSBox | DOS-os játékok |
+| Wine, winetricks | Windowsos játékok |
+| fuseiso vagy udisks2 | ISO lemezképek felcsatolása |
+| gamescope | régi, kis felbontású játékok skálázása |
+| fluidsynth, fluid-soundfont-gm | MIDI-zene |
+
+## Telepítés
+
+### Debian-csomagból
+
+A csomag a forráskódból építhető meg:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+packaging/deb/build_deb.sh
 ```
-
-## Futtatás fejlesztői módban
 
 ```bash
-source .venv/bin/activate
-python main.py
+sudo apt install ./build/retro-game-launcher.deb
 ```
+
+### Futtatás forráskódból
+
+A `build_venv.sh` létrehozza a virtuális környezetet, és telepíti a függőségeket:
+
+```bash
+./build_venv.sh
+```
+
+```bash
+.venv/bin/python main.py
+```
+
+A forráskódból futó példány a projekt `dev-data/` mappáját használja, így nem keveredik a telepített program adataival. Más adatmappa a `--data` kapcsolóval adható meg.
 
 ## Használat
 
-1. Indítsd el az alkalmazást.
-2. Kattints az **Új játék hozzáadása** gombra.
-3. Add meg a játék nevét.
-4. Válaszd ki az indítófájlt.
-5. Válaszd ki az ikont, ha szükséges.
-6. Válaszd ki az indítás típusát.
-7. Döntsd el, készüljön-e menübejegyzés vagy asztali ikon.
-8. A játék megjelenik a launcher listájában.
-9. Az **Indítás** gombbal vagy dupla kattintással elindítható.
-10. A játék utólag módosítható a **Fájl → Tulajdonságok...** menüponttal vagy a játéklistán jobb kattintással.
-11. A Tulajdonságok ablakban módosítható a játék neve, elérési útja és ikonja.
-12. Az indítás típusa ebben az ablakban csak megjelenik, nem módosítható.
+1. Kattints az **Új játék hozzáadása** gombra, és kövesd a varázslót.
+2. Indítsd el a játékot dupla kattintással, vagy Lista nézetben az **Indítás** gombbal.
+3. A beállításait jobb kattintással, a **Tulajdonságok...** menüpontban módosíthatod.
 
+A nézet és a téma a **Fájl → Beállítások... → Megjelenés** oldalon állítható.
 
+Az **Eltávolítás** gomb a kijelölt játékot veszi ki a listából. A teljes lista a **Fájl → Játéklista törlése...** menüpontban törölhető.
 
-## Játéklista mentése és visszaállítása
+## Hol vannak az adatok?
 
-A játéklista biztonsági mentéséhez:
+A telepített program mindent a `~/.local/share/retro-game-launcher/` mappában tárol:
 
-```text
-Fájl → Játéklista mentése...
-```
+| Hely | Tartalom |
+|---|---|
+| `games.json` | a felvett játékok listája |
+| `settings.json` | a program beállításai |
+| `wineprefixes/` | a Windowsos játékok Wine-prefixei |
+| `help/` | a súgó szerkeszthető témái |
 
-Visszatöltéshez:
+A menübejegyzések a `~/.local/share/applications/` mappába kerülnek.
 
-```text
-Fájl → Játéklista betöltése...
-```
+**Fontos:** a **Fájl → Játéklista mentése...** a listát és a játékok beállításait menti, magukat a játékfájlokat nem. A visszatöltött lista akkor működik azonnal, ha a játékok ugyanazon az útvonalon vannak.
 
-A teljes játéklista törléséhez:
-
-```text
-Fájl → Játéklista törlése...
-```
-
-Ez csak a launcher listáját törli, a játékfájlokat nem.
-
-## Jelenlegi projekt-struktúra
+## A projekt felépítése
 
 ```text
 Retro-Game-Launcher/
-├── apps/
-│   ├── core/
-│   │   ├── desktop_writer.py
-│   │   └── game_store.py
-│   └── ui/
-│       ├── add_game_wizard.py
-│       ├── edit_game_dialog.py
-|       ├── game_properties_dialog.py
-│       ├── launcher_form.py
-│       ├── main_window.py
-│       └── main_window_parts/
-│           ├── central_view.py
-│           ├── game_actions.py
-│           ├── game_helpers.py
-│           ├── game_list.py
-│           ├── menus.py
-│           ├── statusbar.py
-│           └── window_actions.py
-├── main.py
-├── requirements.txt
-└── README.md
+├── main.py              belépési pont
+├── apps/core/           működés: játéklista, Wine, DOSBox, ISO, MIDI
+├── apps/ui/             felület: főablak, varázslók, beállítások
+├── packaging/           Debian-csomag készítése
+└── docs/                tapasztalatok és tervek
 ```
 
-## Fejlesztési terv
+## Dokumentáció
 
-Következő tervezett lépések:
+- [Jövőkép és fejlesztési tervek](docs/ROADMAP_UI_RUNTIME.md)
+- [Crysis Wine alatt](docs/CRYSIS_WINE_TAPASZTALATOK.md)
 
+## AI-közreműködés
 
-- `.desktop` fájlok frissítésének finomítása játék módosítása után
-- játékkártyás nézet kialakítása
-- játékborítók / képek támogatása
-- sötét téma
-- beállítások ablak bővítése
-- Wine-kompatibilitási beállítások
-- DOSBox-profilok finomítása
-- GitHub Actions alapú `.deb` csomaggenerálás
-- később APT repós frissítési megoldás tesztelése
-
-## Cél
-
-A cél egy egyszerű, átlátható retro játék launcher Linuxra.
-
-Első stabil cél:
-
-```text
-játék hozzáadása → lista mentése → indítás → biztonsági mentés / visszatöltés
-```
-
-Hosszabb távon:
-
-```text
-kártyás játékfelület → ikonok/képek → DOSBox/Wine profilok → csomagolt telepítés → frissíthető rendszer
-```
+A kód nagy része AI (Claude) segítségével készült, emberi tervezés, irányítás és folyamatos ellenőrzés mellett. A funkcionalitásért és a projekt irányáért a szerző felel.
