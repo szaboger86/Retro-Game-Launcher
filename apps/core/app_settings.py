@@ -43,6 +43,9 @@ DEFAULT_SETTINGS = {
     # A listanézet rendezése: oszlop (0 = Név, 1 = Típus) és irány; alapból Név szerint ABC.
     "list_sort_column": 0,
     "list_sort_descending": False,
+    # A DOS-os játékok gyűjtőmappája (pl. ~/Games/DOS); üres: a szokásos helyeken keres.
+    # Új DOS-os játék felvételekor itt keresi a név alapján a játék mappáját.
+    "dos_games_dir": "",
 }
 
 

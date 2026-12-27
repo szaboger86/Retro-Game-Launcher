@@ -28,6 +28,7 @@ from apps.core.app_settings import VIEW_LIST, load_settings, save_settings
 from apps.core.game_store import DEMO_LABEL, display_name, is_demo, load_games
 from apps.ui.main_window_parts.game_helpers import game_type_label
 from apps.ui.main_window_parts.game_card_delegate import GAME_ROLE
+from apps.ui.main_window_parts.game_thumbnail import game_thumbnail
 
 
 SORT_NAME_COLUMN = 0
@@ -152,6 +153,9 @@ def _fill_views(window):
         type_text = _game_type_text(game)
 
         name_item = QTableWidgetItem(name)
+        # Ikon a név előtt: a saját kép / szállított borító, DOS-nál az általános DOS-ikon,
+        # ennek hiányában színes monogram (mint a rácsnézetben).
+        name_item.setIcon(game_thumbnail(game))
         type_item = QTableWidgetItem(type_text)
 
         launch_button = QPushButton("Indítás")

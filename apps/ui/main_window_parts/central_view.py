@@ -108,6 +108,9 @@ def setup_central_view(window):
     window.games_table.setMinimumHeight(220)
 
     window.games_table.verticalHeader().setVisible(False)
+    # A név előtti ikon mérete; a sorok ehhez igazodnak.
+    window.games_table.setIconSize(QSize(32, 32))
+    window.games_table.verticalHeader().setDefaultSectionSize(40)
     window.games_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     window.games_table.setSelectionBehavior(QAbstractItemView.SelectRows)
     window.games_table.setSelectionMode(QAbstractItemView.SingleSelection)
