@@ -18,14 +18,62 @@
 
 
 
-from PySide6.QtCore import Qt
+from functools import cmp_to_key
+
+from PySide6.QtCore import QCollator, QLocale, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QListWidgetItem, QMenu, QPushButton, QTableWidgetItem
 
-from apps.core.app_settings import VIEW_LIST, load_settings
+from apps.core.app_settings import VIEW_LIST, load_settings, save_settings
 from apps.core.game_store import DEMO_LABEL, display_name, is_demo, load_games
 from apps.ui.main_window_parts.game_helpers import game_type_label
 from apps.ui.main_window_parts.game_card_delegate import GAME_ROLE
+
+
+SORT_NAME_COLUMN = 0
+SORT_TYPE_COLUMN = 1
+SORTABLE_COLUMNS = (SORT_NAME_COLUMN, SORT_TYPE_COLUMN)
+
+
+def _game_name(game) -> str:
+    return str(game.get("name", "") or "").strip() or "Névtelen játék"
+
+
+def _game_type_text(game) -> str:
+    # A demó jelölése nem a névben van: a rácsnézetben vízjel a borítón,
+    # a listanézetben (ahol nincs ikon) a típus oszlopban.
+    type_text = game_type_label(game.get("type", ""))
+
+    if is_demo(game):
+        type_text = f"{type_text} · {DEMO_LABEL}"
+
+    return type_text
+
+
+def _sort_games(games: list, column: int, descending: bool) -> list:
+    """
+    A játékok rendezése a listanézet oszlopa szerint.
+
+    A rendszer nyelvi szabályai szerint (ékezetek, számok: „Doom 2” a „Doom 10” előtt).
+    Azonos névnél mindig a teljes verzió áll elöl, utána a demó; típus szerinti
+    rendezésnél a típuson belül név szerint ABC a sorrend.
+    """
+
+    collator = QCollator(QLocale.system())
+    collator.setNumericMode(True)
+    collator.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+    text_key = cmp_to_key(collator.compare)
+
+    # Stabil rendezések egymás után: előbb a másodlagos kulcs(ok), végül az elsődleges.
+    games = sorted(games, key=is_demo)
+
+    if column == SORT_TYPE_COLUMN:
+        games = sorted(games, key=lambda game: text_key(_game_name(game)))
+        primary = _game_type_text
+    else:
+        primary = _game_name
+
+    return sorted(games, key=lambda game: text_key(primary(game)), reverse=descending)
 
 
 def reload_games(window):
@@ -33,11 +81,60 @@ def reload_games(window):
     Újratölti és megjeleníti a felvett játékokat.
     """
 
-    window.games = sorted(
-        load_games(),
-        # Azonos névnél a teljes verzió kerül előre, utána a demó.
-        key=lambda game: (str(game.get("name", "")).casefold(), is_demo(game)),
+    settings = load_settings()
+    window.games = _sort_games(
+        load_games(), settings["list_sort_column"], settings["list_sort_descending"]
     )
+    _fill_views(window)
+
+
+def sort_games_by(window, column: int, order: Qt.SortOrder) -> None:
+    """
+    Oszlopfejlécre kattintás: a lista újrarendezése; a kijelölt játék kijelölve marad.
+    A választás a beállításokba kerül, így a következő indításkor is ez a sorrend.
+    """
+
+    settings = load_settings()
+
+    if column not in SORTABLE_COLUMNS:
+        # A Művelet oszlop nem rendezhető: a jelző marad a régi helyén.
+        header = window.games_table.horizontalHeader()
+        header.blockSignals(True)
+        header.setSortIndicator(
+            settings["list_sort_column"],
+            Qt.SortOrder.DescendingOrder if settings["list_sort_descending"] else Qt.SortOrder.AscendingOrder,
+        )
+        header.blockSignals(False)
+        return
+
+    descending = order == Qt.SortOrder.DescendingOrder
+    settings["list_sort_column"] = column
+    settings["list_sort_descending"] = descending
+    save_settings(settings)
+
+    row = current_row(window)
+    selected_game = window.games[row] if 0 <= row < len(window.games) else None
+
+    window.games = _sort_games(window.games, column, descending)
+    _fill_views(window)
+
+    if selected_game is not None:
+        new_row = next(index for index, game in enumerate(window.games) if game is selected_game)
+        window.games_table.selectRow(new_row)
+        window.games_grid.setCurrentRow(new_row)
+
+
+def _fill_views(window):
+    """A táblázat és a rács feltöltése a window.games sorrendjében."""
+
+    settings = load_settings()
+    header = window.games_table.horizontalHeader()
+    header.blockSignals(True)
+    header.setSortIndicator(
+        settings["list_sort_column"],
+        Qt.SortOrder.DescendingOrder if settings["list_sort_descending"] else Qt.SortOrder.AscendingOrder,
+    )
+    header.blockSignals(False)
 
     window.games_table.setRowCount(0)
     window.games_grid.clear()
@@ -51,14 +148,8 @@ def reload_games(window):
         row = window.games_table.rowCount()
         window.games_table.insertRow(row)
 
-        name = str(game.get("name", "") or "").strip() or "Névtelen játék"
-        game_type = game.get("type", "")
-        # A demó jelölése nem a névben van: a rácsnézetben vízjel a borítón,
-        # a listanézetben (ahol nincs ikon) a típus oszlopban.
-        type_text = game_type_label(game_type)
-
-        if is_demo(game):
-            type_text = f"{type_text} · {DEMO_LABEL}"
+        name = _game_name(game)
+        type_text = _game_type_text(game)
 
         name_item = QTableWidgetItem(name)
         type_item = QTableWidgetItem(type_text)

@@ -40,6 +40,9 @@ DEFAULT_SETTINGS = {
     # A MIDI csak játék közben fusson: indításkor elindul, a játék kilépésekor leáll. Így a
     # hangkimenetet (pl. HDMI-Soundbar) nem foglalja tovább, és az mpv megnyithatja (2026-12-06).
     "midi_only_while_playing": True,
+    # A listanézet rendezése: oszlop (0 = Név, 1 = Típus) és irány; alapból Név szerint ABC.
+    "list_sort_column": 0,
+    "list_sort_descending": False,
 }
 
 
@@ -59,6 +62,12 @@ def load_settings() -> dict:
 
     if settings.get("log_cleanup") not in ("manual", "weekly", "monthly"):
         settings["log_cleanup"] = DEFAULT_SETTINGS["log_cleanup"]
+
+    if settings.get("list_sort_column") not in (0, 1):
+        settings["list_sort_column"] = DEFAULT_SETTINGS["list_sort_column"]
+
+    if not isinstance(settings.get("list_sort_descending"), bool):
+        settings["list_sort_descending"] = DEFAULT_SETTINGS["list_sort_descending"]
 
     if settings.get("theme") not in THEMES:
         settings["theme"] = DEFAULT_SETTINGS["theme"]

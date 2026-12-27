@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QStackedWidget,
 )
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QButtonGroup
 
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
@@ -60,6 +60,7 @@ from apps.ui.main_window_parts.game_card_delegate import (
 )
 
 from apps.ui.main_window_parts.game_helpers import game_type_label
+from apps.ui.main_window_parts.game_list import sort_games_by
 
 
 def _set_view_mode(window, mode: str) -> None:
@@ -115,6 +116,21 @@ def setup_central_view(window):
     header.setSectionResizeMode(0, QHeaderView.Stretch)
     header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
     header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+
+    # Rendezés az oszlopfejlécre kattintva (Név / Típus, újabb kattintásra fordított irány).
+    # Nem a táblázat saját rendezése: a sorok a window.games indexeihez kötődnek, ezért
+    # maga a lista rendeződik (a rácsnézet is ezt a sorrendet követi).
+    for column in range(2):
+        # Másik oszlopra váltáskor mindig növekvő sorrenddel kezd.
+        window.games_table.horizontalHeaderItem(column).setData(
+            Qt.ItemDataRole.InitialSortOrderRole, Qt.SortOrder.AscendingOrder
+        )
+
+    header.setSectionsClickable(True)
+    header.setSortIndicatorShown(True)
+    header.sortIndicatorChanged.connect(
+        lambda column, order: sort_games_by(window, column, order)
+    )
 
     window.games_table.cellDoubleClicked.connect(
         lambda row, _column: window._launch_game_from_row(row)
