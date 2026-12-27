@@ -291,12 +291,21 @@ def show_game_list_context_menu(window, position):
     if row < 0 or row >= len(window.games):
         return
 
+    menu = QMenu(window)
+    rows = selected_rows(window)
+
+    # Több kijelölt sor egyikén: a kijelölés marad, és az összes kijelölt törölhető.
+    if view is window.games_table and len(rows) > 1 and row in rows:
+        delete_action = QAction(f"Minden törlése ({len(rows)} játék)...", window)
+        delete_action.triggered.connect(window._delete_selected_game)
+        menu.addAction(delete_action)
+        menu.exec(view.viewport().mapToGlobal(position))
+        return
+
     if view is window.games_grid:
         view.setCurrentRow(row)
     else:
         view.selectRow(row)
-
-    menu = QMenu(window)
 
     properties_action = QAction("Tulajdonságok...", window)
     properties_action.triggered.connect(window._properties_selected_game)
