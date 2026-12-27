@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -113,7 +113,10 @@ class TypePage(QWizardPage):
 
     def validatePage(self) -> bool:
         if self.selected_kind() == "dos_folder":
-            self.wizard().done(DOS_FOLDER_RESULT)
+            # A QWizard.done() bezárás előtt újra meghívná ezt a validatePage-et (végtelen
+            # rekurzió), ezért a QDialog.done() zár, a validatePage visszatérése után.
+            wizard = self.wizard()
+            QTimer.singleShot(0, lambda: QDialog.done(wizard, DOS_FOLDER_RESULT))
             return False
 
         return True
