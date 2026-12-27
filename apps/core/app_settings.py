@@ -46,6 +46,10 @@ DEFAULT_SETTINGS = {
     # A DOS-os játékok gyűjtőmappája (pl. ~/Games/DOS); üres: a szokásos helyeken keres.
     # Új DOS-os játék felvételekor itt keresi a név alapján a játék mappáját.
     "dos_games_dir": "",
+    # Miniatűr nézet csoportosítása: "none", "type" (típus szerint) vagy "letter" (kezdőbetű).
+    "grid_group_by": "none",
+    # Az összecsukott csoportok csoportosítási módonként: {"type": ["Wine"], "letter": ["D"]}.
+    "grid_collapsed_groups": {},
 }
 
 
@@ -68,6 +72,12 @@ def load_settings() -> dict:
 
     if settings.get("list_sort_column") not in (0, 1):
         settings["list_sort_column"] = DEFAULT_SETTINGS["list_sort_column"]
+
+    if settings.get("grid_group_by") not in ("none", "type", "letter"):
+        settings["grid_group_by"] = DEFAULT_SETTINGS["grid_group_by"]
+
+    if not isinstance(settings.get("grid_collapsed_groups"), dict):
+        settings["grid_collapsed_groups"] = {}
 
     if not isinstance(settings.get("list_sort_descending"), bool):
         settings["list_sort_descending"] = DEFAULT_SETTINGS["list_sort_descending"]

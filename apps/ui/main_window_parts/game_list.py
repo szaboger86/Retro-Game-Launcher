@@ -126,7 +126,7 @@ def sort_games_by(window, column: int, order: Qt.SortOrder) -> None:
     def new_row(game) -> int:
         return next(index for index, other in enumerate(window.games) if other is game)
 
-    window.games_grid.setCurrentRow(new_row(current_game))
+    window.games_grid.set_current_game_index(new_row(current_game))
     window.games_table.setCurrentCell(new_row(current_game), 0)
     selection = window.games_table.selectionModel()
 
@@ -150,7 +150,6 @@ def _fill_views(window):
     header.blockSignals(False)
 
     window.games_table.setRowCount(0)
-    window.games_grid.clear()
 
     window.empty_label.setVisible(len(window.games) == 0)
     window.games_stack.setVisible(len(window.games) > 0)
@@ -180,13 +179,63 @@ def _fill_views(window):
         window.games_table.setItem(row, 1, type_item)
         window.games_table.setCellWidget(row, 2, launch_button)
 
-        grid_item = QListWidgetItem(name)
-        grid_item.setData(GAME_ROLE, game)
-        description = str(game.get("description", "") or "").strip()
-        tooltip = f"{display_name(game)}\n{type_text}"
-        grid_item.setToolTip(f"{tooltip}\n\n{description}" if description else tooltip)
-        window.games_grid.addItem(grid_item)
+    _fill_grid(window)
+    window._update_status_bar()
 
+
+def _grid_item(game) -> QListWidgetItem:
+    grid_item = QListWidgetItem(_game_name(game))
+    grid_item.setData(GAME_ROLE, game)
+    description = str(game.get("description", "") or "").strip()
+    tooltip = f"{display_name(game)}\n{_game_type_text(game)}"
+    grid_item.setToolTip(f"{tooltip}\n\n{description}" if description else tooltip)
+    return grid_item
+
+
+def _fill_grid(window) -> None:
+    """A rácsnézet feltöltése a beállított csoportosítással (összecsukott csoportokkal)."""
+
+    settings = load_settings()
+    mode = settings["grid_group_by"]
+    collapsed = set(settings["grid_collapsed_groups"].get(mode) or [])
+    window.games_grid.fill(window.games, _grid_item, mode, collapsed)
+
+
+def set_group_mode(window, mode: str) -> None:
+    """A Miniatűr nézet csoportosításának váltása; a kijelölés megmarad."""
+
+    settings = load_settings()
+
+    if settings["grid_group_by"] == mode:
+        return
+
+    settings["grid_group_by"] = mode
+    save_settings(settings)
+
+    game_index = window.games_grid.current_game_index()
+    _fill_grid(window)
+
+    if game_index >= 0:
+        window.games_grid.set_current_game_index(game_index)
+
+    window._update_status_bar()
+
+
+def remember_group_state(window, key: str, collapsed: bool) -> None:
+    """Egy csoport összecsukott / nyitott állapotának mentése (a következő indításra is)."""
+
+    settings = load_settings()
+    mode = settings["grid_group_by"]
+    groups = set(settings["grid_collapsed_groups"].get(mode) or [])
+
+    if collapsed:
+        groups.add(key)
+    else:
+        groups.discard(key)
+
+    # Új szótár: a beállítások alapértéke (DEFAULT_SETTINGS) ne módosuljon.
+    settings["grid_collapsed_groups"] = {**settings["grid_collapsed_groups"], mode: sorted(groups)}
+    save_settings(settings)
     window._update_status_bar()
 
 
@@ -204,16 +253,20 @@ def apply_view_mode(window):
         window.view_list_button.setChecked(list_mode)
         window.view_grid_button.setChecked(not list_mode)
 
+    # A csoportosítás csak a Miniatűr nézetben értelmes.
+    if hasattr(window, "group_widget"):
+        window.group_widget.setVisible(not list_mode)
+
     if row >= 0:
         window.games_table.selectRow(row)
-        window.games_grid.setCurrentRow(row)
+        window.games_grid.set_current_game_index(row)
 
 
 def current_row(window) -> int:
     """A kijelölt játék sora az aktív nézetben (-1, ha nincs kijelölés)."""
 
     if window.games_stack.currentWidget() is window.games_grid:
-        return window.games_grid.currentRow()
+        return window.games_grid.current_game_index()
 
     # Listanézetben több sor is kijelölhető: az aktuális sor, ha ki van jelölve,
     # különben az első kijelölt (Ctrl+kattintással az aktuálisat is ki lehet venni).
@@ -233,7 +286,7 @@ def selected_rows(window) -> list[int]:
     """
 
     if window.games_stack.currentWidget() is window.games_grid:
-        row = window.games_grid.currentRow()
+        row = window.games_grid.current_game_index()
         return [row] if 0 <= row < len(window.games) else []
 
     selection = window.games_table.selectionModel()
@@ -282,8 +335,7 @@ def show_game_list_context_menu(window, position):
 
     if window.games_stack.currentWidget() is window.games_grid:
         view = window.games_grid
-        item = view.itemAt(position)
-        row = view.row(item) if item is not None else -1
+        row = view.game_index_at(position)
     else:
         view = window.games_table
         row = view.rowAt(position.y())
@@ -303,7 +355,7 @@ def show_game_list_context_menu(window, position):
         return
 
     if view is window.games_grid:
-        view.setCurrentRow(row)
+        view.set_current_game_index(row)
     else:
         view.selectRow(row)
 

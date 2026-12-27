@@ -44,24 +44,24 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QHeaderView,
     QAbstractItemView,
-    QListView,
-    QListWidget,
     QStackedWidget,
+    QComboBox,
 )
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QButtonGroup
 
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
-from apps.ui.main_window_parts.game_card_delegate import (
-    CARD_HEIGHT,
-    CARD_MARGIN,
-    CARD_WIDTH,
-    GameCardDelegate,
-)
+from apps.ui.main_window_parts.game_card_delegate import GameCardDelegate
 
 from apps.ui.main_window_parts.game_helpers import game_type_label
-from apps.ui.main_window_parts.game_list import select_all_games, sort_games_by
+from apps.ui.main_window_parts.game_grid import GROUP_MODES, GameGrid
+from apps.ui.main_window_parts.game_list import (
+    remember_group_state,
+    select_all_games,
+    set_group_mode,
+    sort_games_by,
+)
 
 
 def _set_view_mode(window, mode: str) -> None:
@@ -144,24 +144,28 @@ def setup_central_view(window):
 
     window.games_table.itemSelectionChanged.connect(window._update_status_bar)
 
-    # Miniatúrás (rács) nézet: ugyanazokat a játékokat mutatja, ugyanabban a sorrendben.
-    window.games_grid = QListWidget()
-    window.games_grid.setViewMode(QListView.ViewMode.IconMode)
-    window.games_grid.setGridSize(QSize(CARD_WIDTH + 2 * CARD_MARGIN, CARD_HEIGHT + 2 * CARD_MARGIN))
-    window.games_grid.setResizeMode(QListView.ResizeMode.Adjust)
-    window.games_grid.setMovement(QListView.Movement.Static)
-    window.games_grid.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-    window.games_grid.setMouseTracking(True)
-    window.games_grid.setFrameShape(QListWidget.Shape.NoFrame)
-    window.games_grid.setMinimumHeight(CARD_HEIGHT + 2 * CARD_MARGIN + 8)
+    # Miniatúrás (rács) nézet: ugyanazokat a játékokat mutatja, ugyanabban a sorrendben,
+    # csoportosítva is (összecsukható csoportfejlécekkel, game_grid.py).
+    window.games_grid = GameGrid()
 
     card_delegate = GameCardDelegate(window.games_grid)
     card_delegate.info_clicked.connect(
-        lambda row: (window.games_grid.setCurrentRow(row), window._properties_selected_game())
+        lambda row: (
+            window.games_grid.set_current_game_index(window.games_grid.game_index_for_row(row)),
+            window._properties_selected_game(),
+        )
+    )
+    card_delegate.group_clicked.connect(window.games_grid.toggle_group)
+    window.games_grid.group_toggled.connect(
+        lambda key, collapsed: remember_group_state(window, key, collapsed)
     )
     window.games_grid.setItemDelegate(card_delegate)
     window.games_grid.itemDoubleClicked.connect(
-        lambda _item: window._launch_game_from_row(window.games_grid.currentRow())
+        lambda item: (
+            window._launch_game_from_row(window.games_grid.game_index_for_row(window.games_grid.row(item)))
+            if window.games_grid.game_index_for_row(window.games_grid.row(item)) >= 0
+            else None
+        )
     )
     window.games_grid.itemSelectionChanged.connect(window._update_status_bar)
 
@@ -206,6 +210,30 @@ def setup_central_view(window):
 
     view_group = QButtonGroup(window)
     view_group.setExclusive(True)
+
+    # Csoportosítás (csak Miniatűr nézetben látszik, apply_view_mode).
+    window.group_combo = QComboBox()
+
+    for group_mode, label in GROUP_MODES:
+        window.group_combo.addItem(label, group_mode)
+
+    window.group_combo.setCurrentIndex(
+        max(window.group_combo.findData(load_settings()["grid_group_by"]), 0)
+    )
+    window.group_combo.setToolTip(
+        "A Miniatűr nézet csoportosítása. A csoport fejlécére kattintva összecsukható."
+    )
+    window.group_combo.currentIndexChanged.connect(
+        lambda _index: set_group_mode(window, window.group_combo.currentData())
+    )
+
+    window.group_widget = QWidget()
+    group_layout = QHBoxLayout(window.group_widget)
+    group_layout.setContentsMargins(0, 0, 12, 0)
+    group_layout.setSpacing(6)
+    group_layout.addWidget(QLabel("Csoportosítás:"))
+    group_layout.addWidget(window.group_combo)
+    top_layout.addWidget(window.group_widget)
 
     for mode, button in ((VIEW_GRID, window.view_grid_button), (VIEW_LIST, window.view_list_button)):
         button.setCheckable(True)

@@ -23,6 +23,10 @@ from apps.ui.main_window_parts.game_thumbnail import (
 from apps.ui.theme import ACCENT, is_dark
 
 GAME_ROLE = Qt.ItemDataRole.UserRole
+# Csoportfejléc a rácsban (game_grid.py): a csoport neve, darabszáma, össze van-e csukva.
+GROUP_ROLE = Qt.ItemDataRole.UserRole + 20
+GROUP_COUNT_ROLE = Qt.ItemDataRole.UserRole + 21
+COLLAPSED_ROLE = Qt.ItemDataRole.UserRole + 22
 
 CARD_WIDTH = 210
 CARD_HEIGHT = 300
@@ -77,12 +81,78 @@ def _wrap_lines(text: str, font: QFont, width: int, max_lines: int) -> list[str]
 
 
 class GameCardDelegate(QStyledItemDelegate):
-    info_clicked = Signal(int)  # a játék sora
+    info_clicked = Signal(int)  # a játék sora a rácsban
+    group_clicked = Signal(str)  # a csoportfejléc neve
 
     def sizeHint(self, option, index) -> QSize:
+        if index.data(GROUP_ROLE) is not None:
+            view = self.parent()
+
+            if hasattr(view, "header_size"):
+                return view.header_size()
+
+            return QSize(option.rect.width(), 38)
+
         return QSize(CARD_WIDTH + 2 * CARD_MARGIN, CARD_HEIGHT + 2 * CARD_MARGIN)
 
+    def _paint_group_header(self, painter: QPainter, option, index) -> None:
+        """Csoportfejléc: ▸/▾, a csoport neve, darabszám, alatta vékony vonal."""
+
+        palette = option.palette
+        rect = option.rect.adjusted(CARD_MARGIN, 4, -CARD_MARGIN, -2)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        collapsed = bool(index.data(COLLAPSED_ROLE))
+        count = int(index.data(GROUP_COUNT_ROLE) or 0)
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        if hovered:
+            hover = QColor(ACCENT)
+            hover.setAlpha(40)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(hover)
+            painter.drawRoundedRect(QRectF(rect), 6, 6)
+
+        text_color = palette.color(QPalette.ColorRole.Text)
+
+        arrow_font = QFont(option.font)
+        arrow_font.setPointSizeF(option.font.pointSizeF() + 2)
+        painter.setFont(arrow_font)
+        painter.setPen(ACCENT)
+        arrow_rect = QRect(rect.left() + 6, rect.top(), 20, rect.height())
+        painter.drawText(arrow_rect, Qt.AlignmentFlag.AlignCenter, "▸" if collapsed else "▾")
+
+        title_font = QFont(option.font)
+        title_font.setBold(True)
+        title_font.setPointSizeF(option.font.pointSizeF() + 2)
+        painter.setFont(title_font)
+        painter.setPen(text_color)
+        title = str(index.data(GROUP_ROLE))
+        title_rect = QRect(arrow_rect.right() + 6, rect.top(), rect.width() - 40, rect.height())
+        painter.drawText(title_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, title)
+
+        count_font = QFont(option.font)
+        painter.setFont(count_font)
+        muted = QColor(text_color)
+        muted.setAlpha(150)
+        painter.setPen(muted)
+        title_width = QFontMetrics(title_font).horizontalAdvance(title)
+        count_rect = QRect(title_rect.left() + title_width + 10, rect.top(), 200, rect.height())
+        painter.drawText(count_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, f"({count})")
+
+        line = QColor(text_color)
+        line.setAlpha(45)
+        painter.setPen(QPen(line, 1))
+        painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
+
+        painter.restore()
+
     def paint(self, painter: QPainter, option, index) -> None:
+        if index.data(GROUP_ROLE) is not None:
+            self._paint_group_header(painter, option, index)
+            return
+
         game = index.data(GAME_ROLE) or {}
         palette = option.palette
         dark = is_dark(palette)
@@ -240,6 +310,14 @@ class GameCardDelegate(QStyledItemDelegate):
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "i")
 
     def editorEvent(self, event, model, option, index) -> bool:
+        if (
+            event.type() == QEvent.Type.MouseButtonRelease
+            and event.button() == Qt.MouseButton.LeftButton
+            and index.data(GROUP_ROLE) is not None
+        ):
+            self.group_clicked.emit(str(index.data(GROUP_ROLE)))
+            return True
+
         if (
             event.type() == QEvent.Type.MouseButtonRelease
             and event.button() == Qt.MouseButton.LeftButton
