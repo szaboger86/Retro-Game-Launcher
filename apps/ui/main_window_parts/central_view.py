@@ -45,7 +45,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QAbstractItemView,
     QStackedWidget,
-    QComboBox,
 )
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -55,11 +54,10 @@ from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_set
 from apps.ui.main_window_parts.game_card_delegate import GameCardDelegate
 
 from apps.ui.main_window_parts.game_helpers import game_type_label
-from apps.ui.main_window_parts.game_grid import GROUP_MODES, GameGrid
+from apps.ui.main_window_parts.game_grid import GameGrid
 from apps.ui.main_window_parts.game_list import (
     remember_group_state,
     select_all_games,
-    set_group_mode,
     sort_games_by,
 )
 
@@ -210,30 +208,6 @@ def setup_central_view(window):
 
     view_group = QButtonGroup(window)
     view_group.setExclusive(True)
-
-    # Csoportosítás (csak Miniatűr nézetben látszik, apply_view_mode).
-    window.group_combo = QComboBox()
-
-    for group_mode, label in GROUP_MODES:
-        window.group_combo.addItem(label, group_mode)
-
-    window.group_combo.setCurrentIndex(
-        max(window.group_combo.findData(load_settings()["grid_group_by"]), 0)
-    )
-    window.group_combo.setToolTip(
-        "A Miniatűr nézet csoportosítása. A csoport fejlécére kattintva összecsukható."
-    )
-    window.group_combo.currentIndexChanged.connect(
-        lambda _index: set_group_mode(window, window.group_combo.currentData())
-    )
-
-    window.group_widget = QWidget()
-    group_layout = QHBoxLayout(window.group_widget)
-    group_layout.setContentsMargins(0, 0, 12, 0)
-    group_layout.setSpacing(6)
-    group_layout.addWidget(QLabel("Csoportosítás:"))
-    group_layout.addWidget(window.group_combo)
-    top_layout.addWidget(window.group_widget)
 
     for mode, button in ((VIEW_GRID, window.view_grid_button), (VIEW_LIST, window.view_list_button)):
         button.setCheckable(True)

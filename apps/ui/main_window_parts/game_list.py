@@ -201,16 +201,11 @@ def _fill_grid(window) -> None:
     window.games_grid.fill(window.games, _grid_item, mode, collapsed)
 
 
-def set_group_mode(window, mode: str) -> None:
-    """A Miniatűr nézet csoportosításának váltása; a kijelölés megmarad."""
-
-    settings = load_settings()
-
-    if settings["grid_group_by"] == mode:
-        return
-
-    settings["grid_group_by"] = mode
-    save_settings(settings)
+def refresh_grid(window) -> None:
+    """
+    A rácsnézet újraépítése a beállított csoportosítással (pl. a Beállítások ablak
+    után); a kijelölés megmarad.
+    """
 
     game_index = window.games_grid.current_game_index()
     _fill_grid(window)
@@ -252,10 +247,6 @@ def apply_view_mode(window):
     if hasattr(window, "view_list_button"):
         window.view_list_button.setChecked(list_mode)
         window.view_grid_button.setChecked(not list_mode)
-
-    # A csoportosítás csak a Miniatűr nézetben értelmes.
-    if hasattr(window, "group_widget"):
-        window.group_widget.setVisible(not list_mode)
 
     if row >= 0:
         window.games_table.selectRow(row)

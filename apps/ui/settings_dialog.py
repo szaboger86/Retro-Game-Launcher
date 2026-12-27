@@ -31,6 +31,7 @@ from apps.core.logger import CLEANUP_LABELS, CLEANUP_MODES, LOG_AREAS, apply_log
 from apps.core.wine_settings import WINE_PREFIXES_DIR
 from apps.core.app_settings import VIEW_GRID, VIEW_LIST, load_settings, save_settings
 from apps.ui.theme import THEME_DARK, THEME_LIGHT
+from apps.ui.main_window_parts.game_grid import GROUP_MODES
 from apps.core.system_packages import install_packages_in_terminal
 from apps.ui.wine_prefix_page import WinePrefixPage
 
@@ -136,6 +137,21 @@ class SettingsDialog(QDialog):
         else:
             self.dark_radio.setChecked(True)
 
+        # A Miniatűr nézet csoportosítása (game_grid.py); a fejlécre kattintva összecsukható.
+        self.group_radios: dict[str, QRadioButton] = {}
+        group_box = QGroupBox("Miniatűr nézet csoportosítása")
+        group_layout = QVBoxLayout(group_box)
+
+        for group_mode, label in GROUP_MODES:
+            radio = QRadioButton(label)
+            radio.setChecked(self._settings["grid_group_by"] == group_mode)
+            self.group_radios[group_mode] = radio
+            group_layout.addWidget(radio)
+
+        group_hint = QLabel("A csoport fejlécére kattintva a csoport összecsukható.")
+        group_hint.setStyleSheet("color: palette(placeholder-text);")
+        group_layout.addWidget(group_hint)
+
         theme_box = QGroupBox("Téma")
         theme_layout = QVBoxLayout(theme_box)
         theme_layout.addWidget(self.dark_radio)
@@ -144,6 +160,7 @@ class SettingsDialog(QDialog):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.addWidget(view_box)
+        layout.addWidget(group_box)
         layout.addWidget(theme_box)
         layout.addStretch()
 
@@ -557,6 +574,9 @@ class SettingsDialog(QDialog):
     def _accept(self) -> None:
         self._settings["view_mode"] = VIEW_LIST if self.list_radio.isChecked() else VIEW_GRID
         self._settings["theme"] = THEME_LIGHT if self.light_radio.isChecked() else THEME_DARK
+        self._settings["grid_group_by"] = next(
+            (mode for mode, radio in self.group_radios.items() if radio.isChecked()), "none"
+        )
         self._settings["log_cleanup"] = self.log_cleanup_combo.currentData()
         self._settings["log_debug"] = self.log_debug_check.isChecked()
         self._settings["log_areas_off"] = [

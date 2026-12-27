@@ -33,7 +33,7 @@ from apps.ui.supported_games_dialog import SupportedGamesDialog
 def open_settings(window):
     """Beállítások ablak megnyitása; mentés után frissíti a játéklista nézetét."""
 
-    from apps.ui.main_window_parts.game_list import apply_view_mode
+    from apps.ui.main_window_parts.game_list import apply_view_mode, refresh_grid
     from apps.ui.settings_dialog import SettingsDialog
 
     dialog = SettingsDialog(window)
@@ -52,6 +52,7 @@ def open_settings(window):
         from apps.ui.theme import apply_theme
 
         apply_theme(load_settings()["theme"])
+        refresh_grid(window)
         apply_view_mode(window)
 
 
