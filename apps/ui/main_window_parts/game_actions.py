@@ -54,7 +54,8 @@ from apps.core.game_store import (
     save_games,
 )
 
-from apps.ui.add_game_wizard import AddGameWizard
+from apps.ui.add_game_wizard import DOS_FOLDER_RESULT, AddGameWizard
+from apps.ui.dos_import_dialog import DosImportDialog
 from apps.ui.game_properties_dialog import GamePropertiesDialog
 
 from apps.core import cnc_ddraw, kwin_rules
@@ -97,7 +98,7 @@ from apps.core.wine_settings import (
 from apps.core.wine_game_finder import find_game_candidates, snapshot_exe_files
 from apps.ui.game_exe_picker import choose_game_exe
 from apps.ui.main_window_parts.game_helpers import format_size
-from apps.ui.main_window_parts.game_list import current_row
+from apps.ui.main_window_parts.game_list import current_row, selected_rows
 from apps.ui.runner_dialog import ensure_wine_runner_gui
 from apps.ui.wine_install_dialog import WineInstallDialog
 
@@ -359,8 +360,13 @@ def open_add_game_dialog(window):
     """
 
     wizard = AddGameWizard(window)
+    result = wizard.exec()
 
-    if wizard.exec() != QWizard.Accepted:
+    if result == DOS_FOLDER_RESULT:
+        import_dos_folder(window)
+        return
+
+    if result != QWizard.Accepted:
         return
 
     game_data = wizard.get_game_data()
@@ -478,6 +484,33 @@ def open_add_game_dialog(window):
     save_games(games)
 
     window._reload_games()
+
+
+def import_dos_folder(window):
+    """DOS-os játékok felvétele egy egész gyűjtőmappából (minden almappa egy játék)."""
+
+    dialog = DosImportDialog(window)
+
+    if dialog.exec() != QDialog.Accepted:
+        return
+
+    new_games = dialog.new_games()
+
+    if not new_games:
+        return
+
+    games = load_games()
+    games.extend(new_games)
+    save_games(games)
+    logger.info("DOS-játékok felvéve mappából: %s", ", ".join(game["name"] for game in new_games))
+
+    window._reload_games()
+
+    QMessageBox.information(
+        window,
+        "DOS-játékok felvéve",
+        f"{len(new_games)} DOS-os játék bekerült a listába.",
+    )
 
 
 def selected_game(window):
@@ -730,14 +763,9 @@ def remove_wine_data(window, game):
     majd törli a mappákat. Alapból Nem, mert ez végleges.
     """
 
-    if str(game.get("type", "")).lower() != "wine":
-        return
+    prefix = _deletable_prefix(game)
 
-    prefix = wine_prefix_path(game)
-    prefixes_root = WINE_PREFIXES_DIR.resolve()
-
-    # Csak a launcher saját prefix-mappájában lévő mappát töröljük.
-    if not prefix.is_dir() or prefix.resolve().parent != prefixes_root:
+    if prefix is None:
         return
 
     answer = QMessageBox.question(
@@ -753,6 +781,26 @@ def remove_wine_data(window, game):
 
     if answer != QMessageBox.Yes:
         return
+
+    _delete_wine_data(window, game, prefix)
+
+
+def _deletable_prefix(game) -> Path | None:
+    """A Wine-os játék törölhető prefixe (csak a launcher saját prefix-mappájában), vagy None."""
+
+    if str(game.get("type", "")).lower() != "wine":
+        return None
+
+    prefix = wine_prefix_path(game)
+
+    if not prefix.is_dir() or prefix.resolve().parent != WINE_PREFIXES_DIR.resolve():
+        return None
+
+    return prefix
+
+
+def _delete_wine_data(window, game, prefix: Path) -> None:
+    """Leállítja a prefix folyamatait, leválasztja az ISO-kat, és törli a játék Wine-mappáit."""
 
     try:
         subprocess.run(
@@ -893,7 +941,14 @@ def delete_selected_game(window):
     """
     Eltávolítja a kijelölt játékot a launcher listából,
     és törli a hozzá tartozó .desktop fájlokat is.
+    Listanézetben több kijelölt játéknál egyszerre távolítja el őket.
     """
+
+    rows = selected_rows(window)
+
+    if len(rows) > 1:
+        delete_selected_games(window, rows)
+        return
 
     game = window._selected_game()
 
@@ -989,6 +1044,106 @@ def delete_selected_game(window):
         f"A játék eltávolítva:\n\n{name}",
     )
 
+
+
+def delete_selected_games(window, rows: list[int]) -> None:
+    """
+    Több játék egyszerre: egy megerősítés, a Wine-prefixekről is egy kérdés. A játékok
+    saját eltávolítója (Uninstall) itt nem fut, csak a launcherből és a menüből törlődnek.
+    """
+
+    games = [window.games[row] for row in rows]
+    names = [display_name(game) for game in games]
+    shown = "\n".join(f"• {name}" for name in names[:15])
+
+    if len(names) > 15:
+        shown += f"\n… és még {len(names) - 15} játék"
+
+    has_uninstaller = any(_own_uninstaller(game) is not None for game in games)
+    uninstaller_note = (
+        "\n\nA játékok saját eltávolítója (Uninstall) ilyenkor nem fut; ha arra is szükség "
+        "van, azokat a játékokat egyenként távolítsd el."
+        if has_uninstaller
+        else ""
+    )
+
+    answer = QMessageBox.question(
+        window,
+        "Játékok eltávolítása",
+        f"Biztosan eltávolítod ezt a(z) {len(games)} játékot?\n\n{shown}\n\n"
+        "A launcher listájából és a menübejegyzések, asztali ikonok közül törlődnek; "
+        f"a játékfájlok megmaradnak.{uninstaller_note}",
+        QMessageBox.Yes | QMessageBox.No,
+        QMessageBox.No,
+    )
+
+    if answer != QMessageBox.Yes:
+        return
+
+    prefixes = [(game, prefix) for game in games if (prefix := _deletable_prefix(game)) is not None]
+    delete_prefixes = False
+
+    if prefixes:
+        total = 0
+
+        for _game, prefix in prefixes:
+            for current, _dirs, files in os.walk(prefix, followlinks=False):
+                for filename in files:
+                    try:
+                        total += (Path(current) / filename).lstat().st_size
+                    except OSError:
+                        pass
+
+        delete_prefixes = QMessageBox.question(
+            window,
+            "Wine-prefixek törlése",
+            f"A kijelöltek közül {len(prefixes)} Wine-os játéknak van saját prefixe "
+            f"(összesen {format_size(total)}): a telepített játék, a mentések és a "
+            "Wine-beállítások.\n\nEz végleges, nem visszavonható.\n\nTörlöd a prefixeket is?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        ) == QMessageBox.Yes
+
+    removed = []
+
+    for game in games:
+        # Ha a menübejegyzés nem törölhető, a játék a listában marad (a hibát a függvény jelzi).
+        if not window._delete_desktop_file(game.get("desktop_path", ""), "Menübejegyzés törlési hiba"):
+            continue
+
+        if not window._delete_desktop_file(game.get("desktop_icon_path", ""), "Asztali ikon törlési hiba"):
+            continue
+
+        removed.append(game)
+
+    if not removed:
+        return
+
+    window.games = [game for game in window.games if not any(game is gone for gone in removed)]
+    save_games(window.games)
+
+    for game in removed:
+        prefix = _deletable_prefix(game)
+
+        if delete_prefixes and prefix is not None:
+            _delete_wine_data(window, game, prefix)
+
+        delete_game_logs(game)
+        logger.info("Játék eltávolítva (többes eltávolítás): %s", display_name(game))
+
+    subprocess.run(
+        ["update-desktop-database", str(Path.home() / ".local/share/applications")],
+        check=False,
+    )
+
+    window._reload_games()
+
+    QMessageBox.information(
+        window,
+        "Játékok eltávolítva",
+        f"{len(removed)} játék eltávolítva a launcherből."
+        + (f"\n\n{len(games) - len(removed)} játékot nem sikerült eltávolítani." if len(removed) < len(games) else ""),
+    )
 
 
 def clear_games(window):

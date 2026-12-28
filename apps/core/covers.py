@@ -13,7 +13,8 @@ Egy játék képe, ebben a sorrendben:
      ugyanott lévő képe;
   3. a Wine-profil "cover" kulcsa (a program mappájához viszonyított útvonal);
   4. a cover/<a játék neve>/ mappa képe (a "cover" nevű előnyben), vagy az
-     icons/<a játék neve>.<kiterjesztés> fájl.
+     icons/<a játék neve>.<kiterjesztés> fájl;
+  5. DOS-os (DOSBox) játéknál az általános DOS-ikon (icons/MS-DOS-logo.png).
 """
 
 from __future__ import annotations
@@ -32,6 +33,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 COVER_DIR = PROJECT_ROOT / "cover"
 ICONS_DIR = PROJECT_ROOT / "icons"
 BUNDLED_DIRS = (COVER_DIR, ICONS_DIR)
+
+# A DOS-os játékok alapértelmezett ikonja, ha nincs saját képük.
+DOS_DEFAULT_ICON = ICONS_DIR / "MS-DOS-logo.png"
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".svg", ".ico", ".bmp", ".webp"}
 
@@ -127,6 +131,10 @@ def effective_icon(game: dict) -> str:
             return str(relocated)
 
     found = bundled_cover(game)
+
+    if found is None and str(game.get("type", "")).lower() == "dosbox" and DOS_DEFAULT_ICON.is_file():
+        found = DOS_DEFAULT_ICON
+
     return str(found) if found is not None else ""
 
 

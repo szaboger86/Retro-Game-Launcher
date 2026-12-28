@@ -42,6 +42,7 @@ from apps.ui.main_window_parts.statusbar import setup_status_bar
 from apps.ui.main_window_parts.central_view import setup_central_view
 from apps.ui.main_window_parts.game_list import (
     reload_games,
+    selected_rows,
     setup_game_list_context_menu,
 
 )
@@ -176,6 +177,15 @@ class MainWindow(QMainWindow):
         self.status_total_size_label.setText(
             f"Méret összesen: {self._format_size(total_size)}"
         )
+
+        rows = selected_rows(self)
+
+        if len(rows) > 1:
+            selected_size = sum(self._game_size_bytes(self.games[row]) for row in rows)
+            self.status_selected_size_label.setText(
+                f"Kijelölve: {len(rows)} játék — {self._format_size(selected_size)}"
+            )
+            return
 
         selected_game = self._selected_game()
 

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -25,6 +25,8 @@ from PySide6.QtWidgets import (
     QWizardPage,
 )
 
+from apps.core.app_settings import load_settings, save_settings
+from apps.core.dos_game_finder import dos_game_dirs, find_dos_executable, find_dos_game
 from apps.core.iso_mount import IsoMountError, find_installer, mount_iso, mount_point_for, unmount_iso
 from apps.core.wine_profiles import (
     disc_executable_for_profile,
@@ -64,7 +66,17 @@ GAME_KINDS = [
         "DOSBox",
         "DOS-os játék, amit DOSBox futtat (többnyire .exe).",
     ),
+    (
+        "dos_folder",
+        "DOS-játékok egész mappából",
+        "A DOS-os játékok gyűjtőmappájának (pl. ~/Games/DOS) minden almappája egy játék: "
+        "egyszerre felveszi őket, az indítófájlokat a launcher keresi meg.",
+    ),
 ]
+
+# A varázsló ezzel az eredménnyel zárul, ha a "DOS-játékok egész mappából" típust választották:
+# ilyenkor a mappás felvétel ablaka nyílik meg helyette.
+DOS_FOLDER_RESULT = 2
 
 
 class TypePage(QWizardPage):
@@ -98,6 +110,16 @@ class TypePage(QWizardPage):
         self.setLayout(layout)
 
         self._buttons["standalone"].setChecked(True)
+
+    def validatePage(self) -> bool:
+        if self.selected_kind() == "dos_folder":
+            # A QWizard.done() bezárás előtt újra meghívná ezt a validatePage-et (végtelen
+            # rekurzió), ezért a QDialog.done() zár, a validatePage visszatérése után.
+            wizard = self.wizard()
+            QTimer.singleShot(0, lambda: QDialog.done(wizard, DOS_FOLDER_RESULT))
+            return False
+
+        return True
 
     def selected_kind(self) -> str:
         for kind, button in self._buttons.items():
@@ -149,6 +171,17 @@ class GameDataPage(QWizardPage):
         executable_button = QPushButton("Tallózás…")
         executable_button.clicked.connect(self._browse_executable)
 
+        # DOS-os játéknál elég a játék mappáját kiválasztani, az indítófájlt a launcher keresi meg.
+        self.folder_button = QPushButton("Mappa…")
+        self.folder_button.setToolTip(
+            "A játék mappájának kiválasztása; a launcher megkeresi benne az indítófájlt."
+        )
+        self.folder_button.clicked.connect(self._choose_dos_folder)
+
+        # A név alapján automatikusan kitöltött indítófájl (amíg kézzel nem írják át).
+        self._auto_executable = ""
+        self.name_edit.editingFinished.connect(self._auto_find_dos_executable)
+
         icon_button = QPushButton("Ikontallózó…")
         icon_button.clicked.connect(self._browse_icon)
 
@@ -156,7 +189,16 @@ class GameDataPage(QWizardPage):
         executable_layout = QVBoxLayout(executable_row)
         executable_layout.setContentsMargins(0, 0, 0, 0)
         executable_layout.addWidget(self.executable_edit)
-        executable_layout.addWidget(executable_button)
+        executable_buttons = QHBoxLayout()
+        executable_buttons.setContentsMargins(0, 0, 0, 0)
+        executable_buttons.addWidget(executable_button, 1)
+        executable_buttons.addWidget(self.folder_button, 1)
+        executable_layout.addLayout(executable_buttons)
+
+        # DOS-os játéknál: mit talált a launcher a név / a mappa alapján.
+        self.dos_status_label = QLabel()
+        self.dos_status_label.hide()
+        executable_layout.addWidget(self.dos_status_label)
 
         icon_row = QWidget()
         icon_layout = QVBoxLayout(icon_row)
@@ -201,13 +243,21 @@ class GameDataPage(QWizardPage):
                 "Az ISO indításkor felcsatolódik (R: meghajtó), és a lemezen lévő program "
                 "indul. A lemezen lévő indítófájlt a launcher megpróbálja kitalálni.",
             ),
-            "dosbox": ("Indítófájl (DOS):", "A játékot a DOSBox futtatja."),
+            "dosbox": ("Indítófájl (DOS):", self._dos_hint()),
         }
         label, hint = labels[kind]
 
         self.setSubTitle(dict((k, t) for k, t, _d in GAME_KINDS)[kind] + " - add meg a játék adatait.")
         self.executable_label.setText(label)
         self.hint_label.setText(hint)
+
+        self.folder_button.setVisible(kind == "dosbox")
+
+        if kind != "dosbox":
+            self._show_dos_status("", ok=True)
+
+        if kind == "dosbox":
+            self._auto_find_dos_executable()
 
         is_standalone = kind == "standalone"
         self.runner_label.setVisible(is_standalone)
@@ -297,6 +347,10 @@ class GameDataPage(QWizardPage):
     def _on_executable_changed(self, text: str) -> None:
         text = text.strip()
 
+        # Kézzel átírt indítófájlnál a "Megtaláltam" üzenet már nem igaz.
+        if text != self._auto_executable:
+            self._show_dos_status("", ok=True)
+
         if (
             self.kind() == "standalone"
             and not self._runner_manually_set
@@ -325,6 +379,90 @@ class GameDataPage(QWizardPage):
             unmount_iso(probe)
             QApplication.restoreOverrideCursor()
 
+    # --- DOS-os játék: indítófájl név alapján ----------------------------
+
+    def _dos_hint(self) -> str:
+        dirs = dos_game_dirs(load_settings().get("dos_games_dir"))
+        where = f" ({dirs[0]})" if dirs else ""
+        return (
+            f"Elég a nevet megadni: a launcher a DOS-játékok mappájában{where} megkeresi "
+            "az indítófájlt. Vagy válaszd ki a játék mappáját a Mappa… gombbal."
+        )
+
+    def _show_dos_status(self, text: str, ok: bool) -> None:
+        color = "#3fae6a" if ok else "#d08a2e"
+        self.dos_status_label.setStyleSheet(f"color: {color};")
+        self.dos_status_label.setText(text)
+        self.dos_status_label.setVisible(bool(text))
+
+    def _auto_find_dos_executable(self) -> None:
+        """A név alapján kitölti az indítófájlt, ha még üres, vagy korábban is így töltődött ki."""
+
+        # A név mező a varázsló bezárásakor (fókuszvesztéskor) is jelez: ekkor már nincs mit keresni.
+        if not hasattr(self.wizard(), "type_page") or self.kind() != "dosbox":
+            return
+
+        current = self.executable_edit.text().strip()
+        name = self.name_edit.text().strip()
+
+        if (current and current != self._auto_executable) or not name:
+            return
+
+        found = find_dos_game(name, load_settings().get("dos_games_dir"))
+
+        if found is None:
+            if current:
+                # Az előző név találata már nem érvényes.
+                self.executable_edit.clear()
+                self._auto_executable = ""
+
+            self._show_dos_status(
+                f"Nem találtam: „{name}” – válaszd ki a mappáját.",
+                ok=False,
+            )
+            return
+
+        folder, executable = found
+        self._set_dos_executable(executable, f"✔ Megtaláltam: {folder.name}/{executable.name}")
+
+    def _choose_dos_folder(self) -> None:
+        settings = load_settings()
+        dirs = dos_game_dirs(settings.get("dos_games_dir"))
+        start = str(dirs[0]) if dirs else str(Path.home())
+
+        folder = QFileDialog.getExistingDirectory(self, "A játék mappájának kiválasztása", start)
+
+        if not folder:
+            return
+
+        folder_path = Path(folder)
+        executable = find_dos_executable(folder_path, self.name_edit.text().strip())
+
+        if executable is None:
+            QMessageBox.warning(
+                self,
+                "Nincs indítófájl",
+                f"A mappában nem találtam DOS-os programot (.exe, .com, .bat):\n\n{folder}",
+            )
+            return
+
+        if not self.name_edit.text().strip():
+            self.name_edit.setText(folder_path.name)
+
+        # A gyűjtőmappát megjegyzi: a következő játékot a név alapján már itt keresi.
+        settings["dos_games_dir"] = str(folder_path.parent)
+        save_settings(settings)
+
+        self._set_dos_executable(executable, f"✔ A mappában talált indítófájl: {executable.name}")
+
+    def _set_dos_executable(self, executable: Path, message: str) -> None:
+        self._auto_executable = str(executable)
+        self.executable_edit.setText(str(executable))
+        self._show_dos_status(message, ok=True)
+        self.dos_status_label.setToolTip(
+            f"{executable}\n\nHa nem ez indítja a játékot, válaszd ki a helyeset a Tallózás… gombbal."
+        )
+
     # --- tallózás --------------------------------------------------------
 
     def _browse_executable(self) -> None:
@@ -335,9 +473,20 @@ class GameDataPage(QWizardPage):
             file_filter = "Lemezképek (*.iso);;Minden fájl (*)"
         elif kind == "installer":
             file_filter = "Telepítők és lemezképek (*.exe *.iso);;Minden fájl (*)"
+        elif kind == "dosbox":
+            file_filter = "DOS-os programok (*.exe *.EXE *.com *.COM *.bat *.BAT);;Minden fájl (*)"
+
+        start_dir = str(Path.home())
+        current = self.executable_edit.text().strip()
+
+        if current and Path(current).parent.is_dir():
+            start_dir = str(Path(current).parent)
+        elif kind == "dosbox":
+            dirs = dos_game_dirs(load_settings().get("dos_games_dir"))
+            start_dir = str(dirs[0]) if dirs else start_dir
 
         file_path, _ = QFileDialog.getOpenFileName(
-            self, "Fájl kiválasztása", str(Path.home()), file_filter
+            self, "Fájl kiválasztása", start_dir, file_filter
         )
 
         if file_path:
