@@ -85,7 +85,7 @@ class GameGrid(QListWidget):
         self.setViewMode(QListView.ViewMode.IconMode)
         self.setResizeMode(QListView.ResizeMode.Adjust)
         self.setMovement(QListView.Movement.Static)
-        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setMouseTracking(True)
         self.setFrameShape(QListWidget.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -162,10 +162,13 @@ class GameGrid(QListWidget):
         ]
 
     def _deselect_group(self, key: str) -> None:
-        # Az összecsukott csoport kártyája nem maradhat kijelölve.
-        if any(self.item(row).isSelected() for row in self._group_rows(key)):
-            self.setCurrentRow(-1)
-            self.clearSelection()
+        # Az összecsukott csoport kártyája nem maradhat kijelölve (a többi csoporté igen).
+        for row in self._group_rows(key):
+            self.item(row).setSelected(False)
+
+        if self.currentRow() in self._group_rows(key):
+            selection = self.selectionModel()
+            selection.setCurrentIndex(self.model().index(-1, 0), selection.SelectionFlag.NoUpdate)
 
     def _set_group_hidden(self, key: str, hidden: bool) -> None:
         for row in self._group_rows(key):
@@ -239,15 +242,42 @@ class GameGrid(QListWidget):
 
         return int(item.data(GAME_INDEX_ROLE))
 
+    def selected_game_indexes(self) -> list[int]:
+        """A kijelölt (látható) kártyák játékindexei növekvő sorrendben."""
+
+        indexes = []
+
+        for row in range(self.count()):
+            item = self.item(row)
+
+            if item.isSelected() and not self.isRowHidden(row):
+                index = self.game_index_for_row(row)
+
+                if index >= 0:
+                    indexes.append(index)
+
+        return sorted(indexes)
+
     def current_game_index(self) -> int:
-        """A kijelölt kártya játékindexe (-1: nincs, vagy összecsukott csoportban van)."""
+        """
+        Az aktuális kijelölt kártya játékindexe; ha az aktuális nincs kijelölve, az első
+        kijelölt (-1: nincs kijelölés, vagy összecsukott csoportban van).
+        """
+
+        selected = self.selected_game_indexes()
+
+        if not selected:
+            return -1
 
         row = self.currentRow()
 
-        if row < 0 or self.isRowHidden(row) or not self.item(row).isSelected():
-            return -1
+        if 0 <= row < self.count() and not self.isRowHidden(row):
+            current = self.game_index_for_row(row)
 
-        return self.game_index_for_row(row)
+            if current in selected:
+                return current
+
+        return selected[0]
 
     def set_current_game_index(self, game_index: int) -> None:
         for row in range(self.count()):
@@ -255,6 +285,23 @@ class GameGrid(QListWidget):
                 if not self.isRowHidden(row):
                     self.setCurrentRow(row)
                 return
+
+    def select_game_indexes(self, game_indexes: list[int]) -> None:
+        """A megadott játékok kártyáinak kijelölése (a korábbi kijelölés helyett)."""
+
+        wanted = set(game_indexes)
+        self.clearSelection()
+
+        for row in range(self.count()):
+            if self.game_index_for_row(row) in wanted and not self.isRowHidden(row):
+                self.item(row).setSelected(True)
+
+    def select_all_games(self) -> None:
+        """Az összes látható (nem összecsukott csoportban lévő) kártya kijelölése."""
+
+        for row in range(self.count()):
+            if self.game_index_for_row(row) >= 0 and not self.isRowHidden(row):
+                self.item(row).setSelected(True)
 
     def game_index_at(self, position) -> int:
         item = self.itemAt(position)
