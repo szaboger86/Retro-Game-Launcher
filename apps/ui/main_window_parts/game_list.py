@@ -127,6 +127,7 @@ def sort_games_by(window, column: int, order: Qt.SortOrder) -> None:
         return next(index for index, other in enumerate(window.games) if other is game)
 
     window.games_grid.set_current_game_index(new_row(current_game))
+    window.games_grid.select_game_indexes([new_row(game) for game in selected_games])
     window.games_table.setCurrentCell(new_row(current_game), 0)
     selection = window.games_table.selectionModel()
 
@@ -208,10 +209,12 @@ def refresh_grid(window) -> None:
     """
 
     game_index = window.games_grid.current_game_index()
+    selected = window.games_grid.selected_game_indexes()
     _fill_grid(window)
 
     if game_index >= 0:
         window.games_grid.set_current_game_index(game_index)
+        window.games_grid.select_game_indexes(selected)
 
     window._update_status_bar()
 
@@ -241,6 +244,7 @@ def apply_view_mode(window):
     """A beállított nézetet (rács / lista) jeleníti meg; a kijelölést átviszi."""
 
     row = current_row(window)
+    rows = selected_rows(window)
     settings = load_settings()
     list_mode = settings["view_mode"] == VIEW_LIST
     window.games_table.set_glow(settings["glow_selection"])
@@ -254,6 +258,17 @@ def apply_view_mode(window):
     if row >= 0:
         window.games_table.selectRow(row)
         window.games_grid.set_current_game_index(row)
+
+        if len(rows) > 1:
+            selection = window.games_table.selectionModel()
+
+            for other in rows:
+                selection.select(
+                    window.games_table.model().index(other, 0),
+                    selection.SelectionFlag.Select | selection.SelectionFlag.Rows,
+                )
+
+            window.games_grid.select_game_indexes(rows)
 
 
 def current_row(window) -> int:
@@ -275,13 +290,12 @@ def current_row(window) -> int:
 
 def selected_rows(window) -> list[int]:
     """
-    A kijelölt játékok sorai növekvő sorrendben. Több csak listanézetben lehet
-    (egérrel húzva, Ctrl/Shift+kattintással vagy Ctrl+A-val); rácsnézetben legfeljebb egy.
+    A kijelölt játékok sorai növekvő sorrendben (egérrel húzva, Ctrl/Shift+kattintással
+    vagy Ctrl+A-val több is lehet, mindkét nézetben).
     """
 
     if window.games_stack.currentWidget() is window.games_grid:
-        row = window.games_grid.current_game_index()
-        return [row] if 0 <= row < len(window.games) else []
+        return [row for row in window.games_grid.selected_game_indexes() if row < len(window.games)]
 
     selection = window.games_table.selectionModel()
 
@@ -294,9 +308,11 @@ def selected_rows(window) -> list[int]:
 
 
 def select_all_games(window) -> None:
-    """Ctrl+A: listanézetben az összes játék kijelölése (rácsnézetben nincs többes kijelölés)."""
+    """Ctrl+A: az aktív nézetben az összes játék kijelölése (a rácson a látható kártyák)."""
 
-    if window.games_stack.currentWidget() is not window.games_table:
+    if window.games_stack.currentWidget() is window.games_grid:
+        window.games_grid.setFocus()
+        window.games_grid.select_all_games()
         return
 
     window.games_table.setFocus()
@@ -341,7 +357,7 @@ def show_game_list_context_menu(window, position):
     rows = selected_rows(window)
 
     # Több kijelölt sor egyikén: a kijelölés marad, és az összes kijelölt törölhető.
-    if view is window.games_table and len(rows) > 1 and row in rows:
+    if len(rows) > 1 and row in rows:
         delete_action = QAction(f"Minden törlése ({len(rows)} játék)...", window)
         delete_action.triggered.connect(window._delete_selected_game)
         menu.addAction(delete_action)

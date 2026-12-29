@@ -112,7 +112,7 @@ def setup_central_view(window):
     window.games_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     window.games_table.setSelectionBehavior(QAbstractItemView.SelectRows)
     # Több játék is kijelölhető (egérrel húzva, Ctrl/Shift+kattintással, Ctrl+A), így
-    # egyszerre távolíthatók el. A rácsnézetben továbbra is egy a kijelölés.
+    # egyszerre távolíthatók el (a rácsnézetben is).
     window.games_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
 
     header = window.games_table.horizontalHeader()

@@ -976,7 +976,7 @@ def delete_selected_game(window):
     """
     Eltávolítja a kijelölt játékot a launcher listából,
     és törli a hozzá tartozó .desktop fájlokat is.
-    Listanézetben több kijelölt játéknál egyszerre távolítja el őket.
+    Mindkét nézetben több kijelölt játéknál egyszerre távolítja el őket.
     """
 
     rows = selected_rows(window)
