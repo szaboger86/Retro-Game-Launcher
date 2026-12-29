@@ -200,8 +200,24 @@ class WineSettingsEditor(QWidget):
         advanced_layout.addLayout(keep_header)
         advanced_layout.addWidget(self.keep_edit)
 
+        # Diszkrét figyelmeztetés: a profil értékei a tesztelt, működő receptet adják.
+        # A színek rögzítettek, hogy sötét témán is olvasható legyen a sárga háttéren.
+        hint = QLabel(
+            "💡 <b>Tipp:</b> a játék alapbeállításait (pl. gamescope, cnc-ddraw és a hozzájuk "
+            "tartozó többi érték) érdemes az <b>ajánlott alapértéken hagyni</b>. "
+            "Ezek játékonként tesztelt receptek; egy rossz kombináció (pl. gamescope + "
+            "cnc-ddraw) akár le is fagyaszthatja a játékot."
+        )
+        hint.setWordWrap(True)
+        hint.setTextFormat(Qt.TextFormat.RichText)
+        hint.setStyleSheet(
+            "background: #fff3bf; color: #4a3b00; border: 1px solid #e0c25a;"
+            " border-radius: 4px; padding: 8px;"
+        )
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(hint)
         layout.addWidget(basics)
         layout.addWidget(display)
         layout.addWidget(advanced)
