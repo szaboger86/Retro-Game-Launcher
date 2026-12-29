@@ -2,14 +2,51 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import os
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 
+from apps.core.covers import effective_icon
 from apps.core.game_store import DEMO_LABEL, is_demo
 
 THUMB_SIZE = 96
+
+# Betöltött képek (útvonal, módosítási idő) szerint: a rácsnézet minden újrarajzoláskor
+# kéri a borítót, a nagy (pl. 1024 px-es) PNG-t ne kelljen mindig újra kibontani.
+_PIXMAP_CACHE: dict[tuple[str, float], QPixmap] = {}
+_PIXMAP_CACHE_LIMIT = 256
+_MAX_PIXMAP_SIDE = 512
+
+
+def _load_pixmap(path: str) -> QPixmap | None:
+    try:
+        cache_key = (path, os.path.getmtime(path))
+    except OSError:
+        return None
+
+    pixmap = _PIXMAP_CACHE.get(cache_key)
+
+    if pixmap is None:
+        pixmap = QPixmap(path)
+
+        if pixmap.isNull():
+            return None
+
+        if max(pixmap.width(), pixmap.height()) > _MAX_PIXMAP_SIDE:
+            pixmap = pixmap.scaled(
+                _MAX_PIXMAP_SIDE,
+                _MAX_PIXMAP_SIDE,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+
+        if len(_PIXMAP_CACHE) >= _PIXMAP_CACHE_LIMIT:
+            _PIXMAP_CACHE.clear()
+
+        _PIXMAP_CACHE[cache_key] = pixmap
+
+    return pixmap
 
 _PALETTE = ["#3b6fb5", "#2f8f6b", "#b5762f", "#7a4fb5", "#b5473b", "#2f8f9a", "#8f8f2f"]
 
@@ -85,25 +122,23 @@ def paint_demo_ribbon(painter: QPainter, rect: QRect) -> None:
 def game_cover_pixmap(game: dict) -> QPixmap | None:
     """A játék ikon-/borítóképe, vagy None, ha nincs (ilyenkor monogram kell)."""
 
-    icon_path = str(game.get("icon_path", "") or "")
+    # A saját kép, ennek hiányában a programmal szállított borító (apps/core/covers.py).
+    icon_path = effective_icon(game)
 
-    if icon_path and Path(icon_path).is_file():
-        pixmap = QPixmap(icon_path)
-
-        if not pixmap.isNull():
-            return pixmap
+    if icon_path:
+        return _load_pixmap(icon_path)
 
     return None
 
 
 def game_thumbnail(game: dict) -> QIcon:
-    icon_path = str(game.get("icon_path", "") or "")
+    icon_path = effective_icon(game)
 
-    if icon_path and Path(icon_path).is_file():
-        icon = QIcon(icon_path)
+    if icon_path:
+        pixmap = _load_pixmap(icon_path)
 
-        if not icon.isNull():
-            return icon
+        if pixmap is not None:
+            return QIcon(pixmap)
 
     name = str(game.get("name", ""))
     color = QColor(_PALETTE[sum(ord(char) for char in name) % len(_PALETTE)])

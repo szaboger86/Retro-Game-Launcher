@@ -29,7 +29,13 @@
     "git.enableStatusBarSync": false,
     "git.autofetch": false,
 
-    "files.exclude": { "dev-data/wineprefixes": true },
-    "search.exclude": { "dev-data": true },
-    "files.watcherExclude": { "**/dev-data/**": true, "**/.venv/**": true }
+    // A Wine-prefixek dosdevices mappájában a z: a teljes gyökér fájlrendszerre (/),
+    // a d:/r: a felcsatolt CD-kre mutat. Ha a keresés követi a hivatkozásokat, a Python-
+    // kiegészítő induláskori fájlkeresése (workspaceContains) az egész gépet bejárja,
+    // kifut az időből, és a kiegészítő nem aktiválódik (2026-11-20, exthost.log).
+    "search.followSymlinks": false,
+    "files.exclude": { "dev-data/wineprefixes": true, "dev-data/mounts": true },
+    "search.exclude": { "dev-data": true, "**/.venv": true },
+    "files.watcherExclude": { "**/dev-data/**": true, "**/.venv/**": true },
+    "python.analysis.exclude": ["dev-data", ".venv"]
 }

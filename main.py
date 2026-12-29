@@ -20,9 +20,10 @@ from pathlib import Path
 
 def _apply_data_option() -> None:
     """
-    `--data installed|dev|<mappa>`: melyik adatmappát használja a program.
+    `--data installed|preview|dev|<mappa>`: melyik adatmappát használja a program.
 
-    - installed: a telepített program adatai (~/.local/share/retro-game-launcher)
+    - installed: a telepített stabil program adatai (~/.local/share/retro-game-launcher)
+    - preview: a telepített előzetes program adatai (~/.local/share/retro-game-launcher-preview)
     - dev: a forráskódos példány adatai (a projekt dev-data mappája; ez az alapértelmezés)
     - <mappa>: tetszőleges adatmappa
 
@@ -46,17 +47,33 @@ def _apply_data_option() -> None:
     if value is None:
         return
 
-    if value == "installed":
-        os.environ["RETRO_GAME_LAUNCHER_DATA_DIR"] = str(
-            Path.home() / ".local" / "share" / "retro-game-launcher"
-        )
+    if value in ("installed", "preview"):
+        folder = "retro-game-launcher" + ("-preview" if value == "preview" else "")
+        os.environ["RETRO_GAME_LAUNCHER_DATA_DIR"] = str(Path.home() / ".local" / "share" / folder)
     elif value == "dev":
         os.environ.pop("RETRO_GAME_LAUNCHER_DATA_DIR", None)
     else:
-        os.environ["RETRO_GAME_LAUNCHER_DATA_DIR"] = str(Path(value).expanduser())
+        os.environ["RETRO_GAME_LAUNCHER_DATA_DIR"] = str(Path(value).expanduser().resolve())
+
+
+def _leave_program_dir() -> None:
+    """
+    A munkakönyvtár a saját mappa legyen, ne a program mappája.
+
+    A telepített indító a /usr/share/retro-game-launcher* mappába lép, és ezt minden
+    elindított program örökli. A umu (pressure-vessel) a /usr alatti mappát nem tudja a
+    konténerbe vinni, ezért a umu-run „bwrap: Can't chdir” hibával leáll. A program
+    minden saját fájlját a __file__ alapján keresi, így a munkakönyvtárra nincs szüksége.
+    """
+
+    try:
+        os.chdir(Path.home())
+    except OSError:
+        pass
 
 
 _apply_data_option()
+_leave_program_dir()
 
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
@@ -116,6 +133,15 @@ def main():
     # Qt alkalmazáspéldány létrehozása.
     app = QApplication(sys.argv)
 
+    # Egyszerre csak egy főablak (különben a két példány felülírná egymás játéklistáját).
+    from apps.single_instance import InstanceServer, notify_running_instance
+
+    if notify_running_instance():
+        logger.info("A launcher már fut: a meglévő ablak kerül előtérbe.")
+        return 0
+
+    instance_server = InstanceServer(app)
+
     # A .desktop fájl nevével egyezik, így a (Wayland-es) ablakkeret és a tálca megtalálja az ikont.
     QGuiApplication.setDesktopFileName(APP_ID)
 
@@ -130,8 +156,19 @@ def main():
     maybe_show_first_run(None)
     app.setQuitOnLastWindowClosed(True)
 
+    # A régi, közvetlenül wine-t / dosbox-ot hívó parancsikonok átírása a launcheren át
+    # indulóra, hogy a menüből indított játék is naplózzon.
+    from apps.core.desktop_writer import refresh_game_shortcuts
+    from apps.core.game_store import load_games
+
+    refreshed = refresh_game_shortcuts(load_games())
+
+    if refreshed:
+        logger.info("%d régi parancsikon frissítve (a launcheren át indulnak)", refreshed)
+
     # Főablak létrehozása.
     window = MainWindow()
+    instance_server.set_window(window)
 
     # Főablak megjelenítése.
     window.show()

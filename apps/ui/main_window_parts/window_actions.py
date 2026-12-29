@@ -24,21 +24,37 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 
-from apps.version_info import CURRENT_STATE
+from apps.core.game_store import APP_DATA_DIR
+from apps.version_info import APP_DISPLAY_NAME, CHANNEL_LABEL, CURRENT_STATE
 from apps.ui.log_dialog import LogDialog
+from apps.ui.supported_games_dialog import SupportedGamesDialog
 
 # Beállítások ablak:
 def open_settings(window):
     """Beállítások ablak megnyitása; mentés után frissíti a játéklista nézetét."""
 
-    from apps.ui.main_window_parts.game_list import apply_view_mode
+    from apps.ui.main_window_parts.game_list import apply_view_mode, refresh_grid
     from apps.ui.settings_dialog import SettingsDialog
 
-    if SettingsDialog(window).exec():
+    dialog = SettingsDialog(window)
+    accepted = dialog.exec()
+    # Bezárás után ne maradjon a főablak gyerekeként (az időzítője tovább futna, és a
+    # kilépéskori felszabadításnál szegmentálási hibát okozott, 2026-11-20).
+    dialog.deleteLater()
+
+    # A MIDI-gombok (indítás / leállítás) mentés nélkül is változtathattak az állapoton.
+    from apps.ui.main_window_parts.statusbar import update_midi_status
+
+    update_midi_status(window)
+
+    if accepted:
         from apps.core.app_settings import load_settings
         from apps.ui.theme import apply_theme
+        from apps.ui.ui_icons import refresh_action_icons
 
         apply_theme(load_settings()["theme"])
+        refresh_action_icons(window)
+        refresh_grid(window)
         apply_view_mode(window)
 
 
@@ -49,8 +65,9 @@ def show_about(window):
     """
 
     about_text = (
-        "Retro Game Launcher\n\n"
-        f"Aktuális állapot: {CURRENT_STATE}\n\n"
+        f"{APP_DISPLAY_NAME}\n\n"
+        f"Verzió: {CURRENT_STATE} ({CHANNEL_LABEL})\n"
+        f"Adatmappa: {APP_DATA_DIR}\n\n"
         "Egyszerű indítófelület DOSBox, Wine és natív Linux játékokhoz.\n\n"
         "Fejlesztés kezdete: 2026.05.25\n\n"
     )
@@ -99,4 +116,13 @@ def show_log(window):
     """
 
     dialog = LogDialog(window)
+    dialog.exec()
+
+
+def show_supported_games(window):
+    """
+    Az eddig sikeresen kipróbált játékok (Súgó > Támogatott játékok).
+    """
+
+    dialog = SupportedGamesDialog(window)
     dialog.exec()

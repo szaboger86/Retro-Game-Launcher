@@ -4,18 +4,18 @@ Egyszerű, áttekinthető játékindító Linuxra: egy helyről indítja a DOS-o
 
 ![A Retro Game Launcher főablaka, Miniatűr nézet](docs/images/miniatur-nezet.png)
 
-**Verzió:** 0.4.0, stabil (`main`) ág · **Állapot:** korai, de már használható
+**Verzió:** 0.6.1, fejlesztői (`dev`) ág · **Állapot:** korai, de már használható
 
 A cél nem egy teljes Lutris-klón, hanem egy könnyen kezelhető, saját használatra kényelmes program. Amit ismer, azt magától beállítja, amit nem, arra rákérdez.
-
-> A legújabb funkciók a `dev` ágon készülnek. Ez a leírás a `main` ágon lévő változatról szól.
 
 ## Mit tud?
 
 ### Játéklista
 
-- **Miniatűr nézet** borítóképes kártyákkal és **Lista nézet** táblázattal.
-- Sötét és világos téma.
+- **Miniatűr nézet:** borítóképes kártyák, típus vagy kezdőbetű szerint csoportosítva, összecsukható csoportokkal.
+- **Lista nézet:** rendezhető név és típus szerint, egyszerre több játék is kijelölhető.
+- Sötét és világos téma, kikapcsolható ragyogó kijelöléssel.
+- Borítóképek: néhány ismert játéké a programmal jön, a többihez saját kép adható meg.
 - Játéknév, ikon, leírás és demó / teljes kiadás jelölése.
 - A játéklista fájlba menthető és visszatölthető.
 
@@ -24,20 +24,25 @@ A cél nem egy teljes Lutris-klón, hanem egy könnyen kezelhető, saját haszn�
 ### Játékok felvétele és indítása
 
 - Varázsló az új játékokhoz: telepített játékhoz, telepítőhöz és ISO lemezképhez is.
+- DOS-játékok felvétele egyszerre, egy egész gyűjtőmappából.
+- **Támogatott játékok** ablak: a már kipróbált játékok és beállításaik, szerkeszthető listában.
 - Menübejegyzés és asztali ikon készítése, a játék eltávolításakor ezek törlése.
 - Az első indításkor varázsló segít a hiányzó programok telepítésében.
 
 ### Windowsos játékok (Wine)
 
 - Játékonként külön Wine-prefix, automatikus alapbeállításokkal.
-- Kész profilok: Crysis, Harry Potter, DCCD002.
-- Ha egy profil saját Wine-verziót kér, a program beszerzi.
-- ISO lemezképek felcsatolása.
+- Kész profilok: Crysis, Worms 2, Command & Conquer: Red Alert, Harry Potter, DCCD002.
+- Ha egy profil saját Wine-verziót kér, a program beszerzi. Játékonként bekapcsolható az umu-launcher (Proton) is.
+- ISO lemezképek felcsatolása, több lemezes játékok kezelése.
+- A Wine-prefixek kezelése a Beállításokban: winecfg, regedit, winetricks, törlés.
+- Játékmentések és játékbeállítások biztonsági mentése.
 
 ### Hang és hibakeresés
 
-- MIDI-zene FluidSynth-tel.
-- A napló a programból megnyitható.
+- MIDI-zene FluidSynth-tel, állítható hangerővel és hangkészlettel.
+- Hangkimenet felszabadítása, ha egy másik program foglalja.
+- Külön napló a programnak és minden játéknak.
 - Beépített, szerkeszthető súgó (F1).
 
 ## Követelmények
@@ -53,7 +58,8 @@ A játékokhoz, igény szerint:
 | Wine, winetricks | Windowsos játékok |
 | fuseiso vagy udisks2 | ISO lemezképek felcsatolása |
 | gamescope | régi, kis felbontású játékok skálázása |
-| fluidsynth, fluid-soundfont-gm | MIDI-zene |
+| fluidsynth, fluid-soundfont-gm, alsa-utils | MIDI-zene |
+| umu-launcher | Proton, főleg újabb játékokhoz ([tapasztalatok](docs/UMU_TAPASZTALATOK.md)) |
 
 ## Telepítés
 
@@ -62,12 +68,14 @@ A játékokhoz, igény szerint:
 A csomag a forráskódból építhető meg:
 
 ```bash
-packaging/deb/build_deb.sh
+packaging/deb/build_deb.sh stable
 ```
 
 ```bash
 sudo apt install ./build/retro-game-launcher.deb
 ```
+
+A `preview` kapcsolóval előzetes csomag készül (`build/retro-game-launcher-preview.deb`), amely a stabil mellé telepíthető, és külön adatmappát használ.
 
 ### Futtatás forráskódból
 
@@ -103,6 +111,7 @@ A telepített program mindent a `~/.local/share/retro-game-launcher/` mappában 
 | `settings.json` | a program beállításai |
 | `wineprefixes/` | a Windowsos játékok Wine-prefixei |
 | `help/` | a súgó szerkeszthető témái |
+| `logs/` | a program és a játékok naplói |
 
 A menübejegyzések a `~/.local/share/applications/` mappába kerülnek.
 
@@ -115,6 +124,7 @@ Retro-Game-Launcher/
 ├── main.py              belépési pont
 ├── apps/core/           működés: játéklista, Wine, DOSBox, ISO, MIDI
 ├── apps/ui/             felület: főablak, varázslók, beállítások
+├── cover/, icons/       a programmal szállított borítók és ikonok
 ├── packaging/           Debian-csomag készítése
 └── docs/                tapasztalatok és tervek
 ```
@@ -123,6 +133,10 @@ Retro-Game-Launcher/
 
 - [Jövőkép és fejlesztési tervek](docs/ROADMAP_UI_RUNTIME.md)
 - [Crysis Wine alatt](docs/CRYSIS_WINE_TAPASZTALATOK.md)
+- [Worms 2 Wine alatt](docs/WORMS2_WINE_TAPASZTALATOK.md)
+- [GTA San Andreas Wine alatt](docs/GTA_SAN_ANDREAS_TAPASZTALATOK.md)
+- [Melyik játék hol fut jobban: X11 vagy Wayland](docs/JATEKOK_X11_WAYLAND.md)
+- [Verziózás és kiadási csatornák](docs/VERZIOZAS.md)
 
 ## AI-közreműködés
 

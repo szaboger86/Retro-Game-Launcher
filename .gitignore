@@ -34,10 +34,8 @@ Thumbs.db
 *.zip
 *.tar.gz
 
-# Játékok
+# Játékok (a cover/ és icons/ a program része: a .deb-be is bekerül)
 Games/
-cover/
-icons/
 
 # Fejlesztői példány adatai (játéklista, Wine-prefixek, ISO-csatolások)
 dev-data/

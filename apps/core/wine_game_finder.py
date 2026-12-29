@@ -64,6 +64,12 @@ _IGNORED_DIRS = (
     "program files (x86)/wine",
     "users",
     "programdata",
+    # A Proton (umu) saját mappái.
+    "program files/steam",
+    "program files (x86)/steam",
+    "vrclient",
+    "openxr",
+    "proton_shortcuts",
 )
 
 
@@ -207,6 +213,9 @@ def _shortcut_dirs(prefix: Path) -> list[Path]:
     dirs = [
         root / "ProgramData" / "Microsoft" / "Windows" / "Start Menu",
         root / "users" / "Public" / "Desktop",
+        # Windows 95/98 módban (pl. Red Alert) a régi telepítők ide teszik a parancsikonokat.
+        root / "windows" / "Start Menu",
+        root / "windows" / "Desktop",
     ]
 
     users = root / "users"

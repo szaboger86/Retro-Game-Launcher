@@ -25,21 +25,24 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow
 
 from apps.core.game_store import (
+    DATA_PACKAGE,
     IS_DEV_INSTANCE,
     IS_SOURCE_RUN,
     USES_INSTALLED_DATA,
     display_name,
     load_games,
 )
-from apps.version_info import APP_ID
+from apps.version_info import APP_DISPLAY_NAME, APP_ID
 
 # Main_Window_parts:
 
 from apps.ui.main_window_parts.menus import setup_menus
+from apps.core import midi_service
 from apps.ui.main_window_parts.statusbar import setup_status_bar
 from apps.ui.main_window_parts.central_view import setup_central_view
 from apps.ui.main_window_parts.game_list import (
     reload_games,
+    selected_rows,
     setup_game_list_context_menu,
 
 )
@@ -55,6 +58,7 @@ from apps.ui.main_window_parts.game_actions import (
     import_games,
     clear_games,
     properties_selected_game,
+    release_game_discs,
 )
 
 from apps.ui.main_window_parts.game_helpers import (
@@ -70,6 +74,7 @@ from apps.ui.main_window_parts.window_actions import (
     show_first_run,
     show_help,
     show_log,
+    show_supported_games,
 )
 
 
@@ -100,14 +105,20 @@ class MainWindow(QMainWindow):
         # Telepített appba viszont nincs
 
         if IS_SOURCE_RUN and USES_INSTALLED_DATA:
-            title = "Retro Game Launcher (forráskód, telepített adatokkal)"
+            title = f"Retro Game Launcher (forráskód, a {DATA_PACKAGE} adataival)"
         elif IS_DEV_INSTANCE:
             title = "Retro Game Launcher (fejlesztői példány)"
         else:
-            title = "Retro Game Launcher"
+            title = APP_DISPLAY_NAME
 
         self.setWindowTitle(title)
-        self.resize(1100, 720)
+        self._restore_window_geometry()
+
+        # „MIDI csak játék közben”: a FluidSynth-szolgáltatás ne induljon el bejelentkezéskor.
+        try:
+            midi_service.enforce_play_only_autostart()
+        except OSError as error:
+            logger.warning("A MIDI bejelentkezéskori indulásának ellenőrzése nem sikerült: %s", error)
 
         setup_menus(self)
         setup_status_bar(self)
@@ -167,6 +178,15 @@ class MainWindow(QMainWindow):
         self.status_total_size_label.setText(
             f"Méret összesen: {self._format_size(total_size)}"
         )
+
+        rows = selected_rows(self)
+
+        if len(rows) > 1:
+            selected_size = sum(self._game_size_bytes(self.games[row]) for row in rows)
+            self.status_selected_size_label.setText(
+                f"Kijelölve: {len(rows)} játék — {self._format_size(selected_size)}"
+            )
+            return
 
         selected_game = self._selected_game()
 
@@ -338,6 +358,16 @@ class MainWindow(QMainWindow):
 
 
 
+    # Hangkimenet felszabadítása (Eszközök menü):
+    def _show_audio_release(self):
+        """
+        A hangkimenetet foglaló programok listája és bezárása.
+        """
+
+        from apps.ui.audio_release_dialog import show_audio_release
+
+        show_audio_release(self)
+
     # Névjegy:
     def _show_about(self):
         """
@@ -362,6 +392,14 @@ class MainWindow(QMainWindow):
 
         show_help(self)
 
+    # Támogatott játékok:
+    def _show_supported_games(self):
+        """
+        Az eddig sikeresen kipróbált játékok listájának megjelenítése.
+        """
+
+        show_supported_games(self)
+
     # Napló:
     def _show_log(self):
         """
@@ -369,3 +407,46 @@ class MainWindow(QMainWindow):
         """
 
         show_log(self)
+
+    # --- ablakméret ------------------------------------------------------
+
+    def _restore_window_geometry(self) -> None:
+        """
+        A legutóbbi ablakméret (és X11-en a hely) visszaállítása. Első indításkor a
+        képernyő kb. 80%-a: a fix 1100x720 X11-en egy nagy kijelzőn kicsi volt
+        (Waylanden a KDE maga jegyezte meg a méretet, 2026-11-20).
+        """
+
+        from PySide6.QtCore import QByteArray
+        from apps.core.app_settings import load_settings
+
+        saved = str(load_settings().get("main_window_geometry") or "")
+
+        if saved and self.restoreGeometry(QByteArray.fromBase64(saved.encode())):
+            return
+
+        screen = self.screen()
+
+        if screen is not None:
+            available = screen.availableGeometry()
+            self.resize(int(available.width() * 0.8), int(available.height() * 0.8))
+        else:
+            self.resize(1100, 720)
+
+    def _save_window_geometry(self) -> None:
+        from apps.core.app_settings import load_settings, save_settings
+
+        settings = load_settings()
+        settings["main_window_geometry"] = bytes(self.saveGeometry().toBase64()).decode()
+        save_settings(settings)
+
+    def closeEvent(self, event) -> None:
+        try:
+            self._save_window_geometry()
+        except OSError as error:
+            logger.warning("Az ablakméret mentése nem sikerült: %s", error)
+
+        self.status_midi_timer.stop()
+        release_game_discs(self.games)
+        super().closeEvent(event)
+

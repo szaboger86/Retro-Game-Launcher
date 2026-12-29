@@ -564,6 +564,26 @@ Beállítások
 
 A sötét téma különösen jól illene a kártyás launcher-felülethez.
 
+### Rendszertéma-függetlenség (teendő)
+
+A rendszer színsémájának váltása (pl. KDE **Breeze Light ↔ Breeze Dark**)
+**ne módosítsa** a launcher színeit. Az app mindig a saját, a Beállításokban
+kiválasztott témájával jelenjen meg (`apps/ui/theme.py`: Fusion + saját paletta).
+
+Valószínű ok: a KDE platformtéma-integráció színsémaváltáskor új palettát küld az
+alkalmazásnak (`ApplicationPaletteChange`), és ez felülírja az `apply_theme()`
+által beállított saját palettát.
+
+Ellenőrizendő megoldási irányok:
+
+* a platformtéma letiltása az app indításakor (pl. `QT_QPA_PLATFORMTHEME` ürítése
+  a `QApplication` létrehozása előtt), hogy a KDE ne nyúljon a palettához;
+* vagy a palettaváltozás figyelése (`ApplicationPaletteChange` /
+  `QStyleHints.colorSchemeChanged`), és a saját téma újraalkalmazása.
+
+Elfogadási feltétel: futó launcher mellett Breeze Light ↔ Dark váltás után az
+app színei változatlanok, és újraindítás után is a választott téma látszik.
+
 ---
 
 ## 17. Hover-effekt

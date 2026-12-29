@@ -8,9 +8,9 @@ beágyazzuk (base64), betöltéskor az adatmappa game-settings/ könyvtárába t
 egy új prefix létrehozásakor visszamásoljuk, így a felbontás stb. nem vész el.
 A játékmentések (SaveGames) szándékosan nincsenek benne: azok nagyok.
 
-Megjegyzés: a Wine a prefix Documents mappáját alapból a valódi Dokumentumok mappára
-köti, így ezek a fájlok a prefix törlése után is megmaradnak; a beágyazás elsősorban
-a gépek közötti átvitelhez (pl. LOQ <-> ThinkPad) kell.
+Megjegyzés: a launcher az új prefixek Dokumentumok, Asztal stb. mappáit elszigeteli
+(prefix_isolation.py), így ezek a fájlok a prefixben vannak, és a prefix törlésével
+elvesznek: ezért fontos a beágyazás (újratelepítés, gépek közötti átvitel).
 """
 
 from __future__ import annotations

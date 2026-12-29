@@ -87,6 +87,12 @@ def ensure_wine_runner_gui(window: QWidget | None, game: dict) -> bool:
     vagy hiba esetén a rendszer Wine-ja marad); hamis, ha a felhasználó megszakította.
     """
 
+    from apps.core.wine_settings import uses_umu
+
+    # umu alatt a Protont a umu hozza, a profil Wine-verziója nem kell.
+    if uses_umu(game):
+        return True
+
     name = wine_runners.needed_runner(game.get("wine_settings"))
 
     if name is None or window is None:
