@@ -987,6 +987,27 @@ def _process_age_seconds(pid_dir: Path) -> float | None:
 ORPHAN_MIN_AGE = 10
 
 
+def prefix_has_wineserver(game: dict) -> bool:
+    """Fut-e wineserver a játék prefixéhez (vagyis fut-e benne valami, pl. maga a játék)."""
+
+    prefix = os.path.realpath(wine_prefix_path(game))
+
+    for pid_dir in Path("/proc").iterdir():
+        if not pid_dir.name.isdigit():
+            continue
+
+        found = _process_prefix(pid_dir)
+
+        if (
+            found is not None
+            and os.path.realpath(found) == prefix
+            and _process_name(pid_dir).lower().startswith("wineserver")
+        ):
+            return True
+
+    return False
+
+
 def kill_orphaned_prefix_processes(game: dict) -> int:
     """
     A prefix árva folyamatainak leállítása: ha a prefixhez nem fut wineserver, a

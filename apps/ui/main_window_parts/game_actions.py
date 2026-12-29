@@ -84,6 +84,7 @@ from apps.core.iso_mount import (
 )
 from apps.core.wine_settings import (
     kill_orphaned_prefix_processes,
+    prefix_has_wineserver,
     WINE_PREFIXES_DIR,
     WineSetupError,
     game_slug,
@@ -201,6 +202,9 @@ def run_wine_installer_and_find_game(window, game_data, installer_path):
 
     game_data["installer_path"] = installer_path
     game_data["executable_path"] = chosen
+    # A telepített játék a prefixből indul: a "lemezről futó" jelölés maradványa
+    # (disc_executable) indításkor felülírná az új indítófájlt, és a telepítő indulna újra.
+    game_data.pop("disc_executable", None)
 
     _offer_addons_after_install(window, game_data, installer_path)
     _offer_crack_after_install(window, game_data, installer_path)
@@ -797,6 +801,37 @@ def _deletable_prefix(game) -> Path | None:
         return None
 
     return prefix
+
+
+def release_game_discs(games) -> None:
+    """
+    Kilépéskor leválasztja a játékokhoz felcsatolt ISO-kat (hogy ne maradjanak a
+    Dolphinban). Ahol a játék prefixében még fut a wineserver, ott a lemezt nem bántja.
+    """
+
+    for game in games:
+        discs = game_discs(game)
+
+        if not discs:
+            continue
+
+        mount_points = all_disc_mount_points(game_slug(game), len(discs))
+
+        if not any(
+            point.with_name(point.name + ".loop").exists() or os.path.ismount(point)
+            for point in mount_points
+        ):
+            continue
+
+        if game.get("type") == "wine" and prefix_has_wineserver(game):
+            logger.info("A játék még fut, a lemeze felcsatolva marad: %s", display_name(game))
+            continue
+
+        for mount_point in mount_points:
+            try:
+                unmount_iso(mount_point)
+            except (OSError, subprocess.SubprocessError) as error:
+                logger.warning("A lemez leválasztása nem sikerült (%s): %s", mount_point, error)
 
 
 def _delete_wine_data(window, game, prefix: Path) -> None:

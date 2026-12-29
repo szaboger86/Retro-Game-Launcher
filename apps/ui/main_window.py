@@ -58,6 +58,7 @@ from apps.ui.main_window_parts.game_actions import (
     import_games,
     clear_games,
     properties_selected_game,
+    release_game_discs,
 )
 
 from apps.ui.main_window_parts.game_helpers import (
@@ -446,5 +447,6 @@ class MainWindow(QMainWindow):
             logger.warning("Az ablakméret mentése nem sikerült: %s", error)
 
         self.status_midi_timer.stop()
+        release_game_discs(self.games)
         super().closeEvent(event)
 
