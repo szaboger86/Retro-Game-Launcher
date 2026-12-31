@@ -11,11 +11,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
-
 
 # (winecfg azonosító, felirat)
 WINDOWS_VERSIONS = [
@@ -128,6 +129,12 @@ class WineSettingsEditor(QWidget):
         self.resolution_combo = QComboBox()
         self.resolution_combo.setEditable(True)
         self.resolution_combo.addItems(RESOLUTIONS)
+        self.resolution_combo.setFixedWidth(140)
+
+        self.resolution_help_button = QToolButton()
+        self.resolution_help_button.setText("?")
+        self.resolution_help_button.setToolTip("Mikor számít a felbontás?")
+        self.resolution_help_button.clicked.connect(self._show_resolution_help)
 
         self.sync_check = QCheckBox("Esync és Fsync kikapcsolása")
         self.prime_check = QCheckBox("NVIDIA GPU használata (PRIME offload)")
@@ -172,7 +179,11 @@ class WineSettingsEditor(QWidget):
         display_layout.addWidget(self.kwin_check)
         display_layout.addWidget(self.frame_check)
         resolution_form = QFormLayout()
-        resolution_form.addRow("Játék felbontása:", self.resolution_combo)
+        resolution_row = QHBoxLayout()
+        resolution_row.addWidget(self.resolution_combo)
+        resolution_row.addWidget(self.resolution_help_button)
+        resolution_row.addStretch(1)
+        resolution_form.addRow("Játék felbontása:", resolution_row)
         display_layout.addLayout(resolution_form)
         display_layout.addWidget(self.prime_check)
 
@@ -230,6 +241,19 @@ class WineSettingsEditor(QWidget):
         layout.addStretch()
 
     # --- betöltés / kiolvasás ---------------------------------------------
+
+    def _show_resolution_help(self) -> None:
+        QMessageBox.information(
+            self,
+            "Játék felbontása",
+            "A felbontás-mező csak akkor számít, ha van, ami felhasználja:\n\n"
+            "• virtuális asztal (a „Teljes képernyő” nincs bepipálva): ekkora lesz "
+            "a játék ablaka;\n"
+            "• gamescope (teljes képernyő mellett): a játék ekkora képernyőt lát, és "
+            "a gamescope ezt nagyítja a kijelzőre.\n\n"
+            "Teljes képernyőn, gamescope nélkül a mező hatástalan: a felbontást a játék "
+            "saját beállításai (vagy pl. a cnc-ddraw) döntik el.",
+        )
 
     def load(self, settings: dict) -> None:
         self._base = copy.deepcopy(settings)
