@@ -102,6 +102,12 @@ for folder in cover icons assets; do
 done
 find "${BUILD_DIR}/usr/share/${PACKAGE_NAME}" -name "__pycache__" -type d -prune -exec rm -rf {} +
 
+# A verzió beírása a csomagba kerülő másolatba (a telepített programban nincs git).
+sed -i "s/^_FROZEN_VERSION = \"\"$/_FROZEN_VERSION = \"${BASE_VERSION}\"/" \
+  "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/apps/version_info.py"
+grep -q "^_FROZEN_VERSION = \"${BASE_VERSION}\"$" "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/apps/version_info.py" \
+  || { echo "HIBA: a verzió nem írható be az apps/version_info.py-ba" >&2; exit 1; }
+
 # A csatorna beírása a csomagba kerülő másolatba.
 sed -i "s/^CHANNEL = \"dev\"$/CHANNEL = \"${CHANNEL}\"/" \
   "${BUILD_DIR}/usr/share/${PACKAGE_NAME}/apps/channel.py"

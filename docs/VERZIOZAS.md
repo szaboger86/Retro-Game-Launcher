@@ -1,7 +1,13 @@
 # Verziózás
 
-A verzió egyetlen helyen van: `apps/version_info.py` → `APP_VERSION`. Ebből dolgozik a
-.deb-építés, a metainfo, a Névjegy ablak és a dokumentáció.
+A verzió a **git tag-ből** jön (`v0.8.1` → `0.8.1`), kézzel nem kell karbantartani. Az
+`apps/version_info.py` → `APP_VERSION` olvassa ki; ebből dolgozik a .deb-építés, a metainfo,
+a Névjegy ablak és a dokumentáció.
+
+Források sorrendben: a csomagba a `build_deb.sh` által beírt érték (`_FROZEN_VERSION`), a
+git-repó (`git describe`), a `git archive` által kitöltött érték (`.gitattributes`
+export-subst, a .git nélküli build-mappához), végül `0.0.0+ismeretlen`.
+A tag utáni commitoknál a verzió `0.8.1+5.gabc1234` (5 commit a `v0.8.1` óta).
 
 ## Formátum: `FŐ.MELLÉK.JAVÍTÁS` (pl. 0.5.0)
 
@@ -11,14 +17,16 @@ A verzió egyetlen helyen van: `apps/version_info.py` → `APP_VERSION`. Ebből 
 | **MELLÉK** | Új funkció vagy új támogatott játék / profil. A javítás-szám ilyenkor 0-ra áll. | 0.4.1 → 0.5.0 |
 | **JAVÍTÁS** | Csak hibajavítás, szövegjavítás, dokumentáció, új funkció nélkül. | 0.5.0 → 0.5.1 |
 
-## Mikor és hol emeljük
+## Új verzió kiadása
 
-- **A `dev` ágon**, közvetlenül a tesztcsomag (preview .deb) építése előtt, külön commitban:
-  `Verzió X.Y.Z`.
-- Egy verziószám egyszer kerül kiadásra. Ha a preview-teszt után javítani kell, a következő
-  build javítás-számot emel (0.5.0 → 0.5.1).
-- A `main` ágra a `dev`-ből kerül a kipróbált verzió. Ott már nem emelünk, a stabil csomag
-  ugyanazt a számot kapja.
+1. A kipróbált változat a `main` ágon van (merge a `preview`-ból).
+2. Tag a `main` ág tetejére: `git tag -a v0.8.2 -m "Retro Game Launcher 0.8.2"`.
+3. A `preview` és a `dev` ágat léptesd előre a `main`-re (`git merge --ff-only main`), különben
+   a tag-et nem látják, és a verziójuk `0.0.0+ismeretlen` lesz.
+4. `git push origin main preview dev v0.8.2` (a tag-et külön kell pusholni).
+
+Egy verziószám egyszer kerül kiadásra. Ha a preview-teszt után javítani kell, a következő tag
+javítás-számot emel (0.5.0 → 0.5.1).
 
 ## Csatornák
 
