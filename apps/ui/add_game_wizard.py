@@ -86,7 +86,16 @@ class TypePage(QWizardPage):
         super().__init__(parent)
 
         self.setTitle("Új játék hozzáadása")
-        self.setSubTitle("Milyen játékot szeretnél felvenni?")
+        # Az alcím a fejlécben, az elválasztó vonal fölött jelenik meg. A fejléc magassága két
+        # sorra van rögzítve, ezért a sárga "doboz" egy rövid, színezett második sor (a QLabel
+        # rich textje itt szegélyt / belső margót nem ad). A színek rögzítettek, mint a Wine-adatlap
+        # tippjénél, hogy sötét témán is olvasható legyen.
+        self.setSubTitle(
+            "Milyen játékot szeretnél felvenni?<br>"
+            '<span style="background-color: #fff3bf; color: #4a3b00;">'
+            "&nbsp;💡 <b>Tipp:</b> ismeretlen játékhoz: <b>Eszközök &gt; Játék kipróbálása...</b>&nbsp;"
+            "</span>"
+        )
 
         self._group = QButtonGroup(self)
         self._buttons: dict[str, QRadioButton] = {}
@@ -729,6 +738,38 @@ class AddGameWizard(QWizard):
         self.finish_page_id = self.addPage(self.finish_page)
 
         self.setOption(QWizard.NoBackButtonOnStartPage, True)
+
+        # Az első oldal fejléce egy sorral magasabb (üres sor a tipp és az elválasztó vonal közt).
+        self.currentIdChanged.connect(lambda _id: QTimer.singleShot(0, self._fit_header))
+        QTimer.singleShot(0, self._fit_header)
+
+    def _fit_header(self) -> None:
+        """
+        A QWizard a fejlécet két alcímsor magasságára rögzíti; az első oldalon, ahol a tipp is
+        a fejlécben van, egy sornyi hely kell még. A többi oldalon marad a Qt alapmagassága.
+        """
+
+        subtitle = next(
+            (label for label in self.findChildren(QLabel) if label.text().startswith(self.type_page.subTitle()[:20])),
+            None,
+        )
+
+        if subtitle is None:
+            return
+
+        header = subtitle.parentWidget()
+        extra = subtitle.fontMetrics().lineSpacing()
+
+        if not hasattr(self, "_header_base"):
+            self._header_base = header.minimumHeight()
+
+        height = self._header_base + (extra if self.currentPage() is self.type_page else 0)
+        if height > self._header_base and not getattr(self, "_header_grown", False):
+            # Az ablak egyszer ugyanennyit nő, hogy a lap tartalma ne szoruljon össze.
+            self._header_grown = True
+            self.resize(self.width(), self.height() + extra)
+
+        header.setFixedHeight(height)
 
     def kind(self) -> str:
         return self.type_page.selected_kind()
