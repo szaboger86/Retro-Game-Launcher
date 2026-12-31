@@ -17,10 +17,11 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from apps.core.game_store import display_name, load_games
+from apps.core.game_store import display_name, load_games, save_games
 from apps.core.logger import get_logger
 from apps.core import umu
 from apps.core.wine_settings import (
+    PREFIX_KEY,
     WINE_PREFIXES_DIR,
     _set_windows_version,
     uses_umu,
@@ -245,6 +246,90 @@ def is_inside_prefixes_dir(path: Path) -> bool:
         return False
 
     return path.resolve() != WINE_PREFIXES_DIR.resolve()
+
+
+def _slug_prefix_name(name: str) -> str:
+    return "".join(c if c.isalnum() or c in "-_" else "-" for c in name.strip().lower()).strip("-_")
+
+
+def _rewrite_paths(value, old: str, new: str):
+    """A játékbejegyzés szövegeiben az `old` mappa alatti útvonalakat `new` alá írja át."""
+
+    if isinstance(value, str):
+        if value == old or value.startswith(old + os.sep):
+            return new + value[len(old):]
+
+        return value
+
+    if isinstance(value, list):
+        return [_rewrite_paths(item, old, new) for item in value]
+
+    if isinstance(value, dict):
+        return {key: _rewrite_paths(item, old, new) for key, item in value.items()}
+
+    return value
+
+
+def rename_prefix(info: PrefixInfo, new_name: str) -> str:
+    """
+    Átnevezi a prefix mappáját, és a hozzá tartozó játék bejegyzését vele együtt javítja:
+    a prefixen belüli útvonalak (indítófájl stb.) az új mappára mutatnak, a játék a PREFIX_KEY
+    alapján az új mappát használja. A játék többi adata (mentések, naplók, lemezek) nem változik.
+    Visszaadja az új mappanevet.
+    """
+
+    if info.game is None:
+        raise PrefixError("Csak olyan prefix nevezhető át, amelyhez tartozik játék.")
+
+    if not is_inside_prefixes_dir(info.path):
+        raise PrefixError("A mappa nem a Wine-prefixek mappájában van.")
+
+    name = _slug_prefix_name(new_name)
+
+    if not name:
+        raise PrefixError("Adj meg egy nevet (betűk, számok, kötőjel).")
+
+    if name == info.path.name:
+        return name
+
+    target = WINE_PREFIXES_DIR / name
+
+    if target.exists():
+        raise PrefixError(f"Már van \"{name}\" nevű prefix.")
+
+    # Futó Wine-folyamat mellett nem szabad mozgatni a mappát.
+    try:
+        kill_processes(info)
+    except PrefixError:
+        pass
+
+    games = load_games()
+    index = next(
+        (i for i, game in enumerate(games)
+         if str(game.get("type", "")).lower() == "wine" and wine_prefix_path(game) == info.path),
+        None,
+    )
+
+    if index is None:
+        raise PrefixError("A prefixhez tartozó játék nem található a listában.")
+
+    try:
+        info.path.rename(target)
+    except OSError as error:
+        raise PrefixError(f"Az átnevezés nem sikerült: {error}") from error
+
+    updated = _rewrite_paths(games[index], str(info.path), str(target))
+    updated[PREFIX_KEY] = name
+    games[index] = updated
+
+    try:
+        save_games(games)
+    except OSError as error:
+        target.rename(info.path)  # ne maradjon a mappa és a játék bejegyzése eltérő állapotban
+        raise PrefixError(f"A játéklista mentése nem sikerült: {error}") from error
+
+    logger.info("Wine-prefix átnevezve: %s -> %s", info.path.name, name)
+    return name
 
 
 def delete_prefix(info: PrefixInfo) -> None:

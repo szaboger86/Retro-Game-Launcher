@@ -73,6 +73,20 @@ def _read() -> configparser.ConfigParser:
     return parser
 
 
+def _add_rule(entries: tuple[tuple[str, str], ...]) -> None:
+    parser = _read()
+    rules = [item.strip() for item in parser.get("General", "rules", fallback="").split(",") if item.strip()]
+    group = str(uuid.uuid4())
+
+    for key, value in entries:
+        _write(group, key, value)
+
+    rules.append(group)
+    _write("General", "rules", ",".join(rules))
+    _write("General", "count", str(len(rules)))
+    _reconfigure()
+
+
 def has_rule(wm_class: str) -> bool:
     parser = _read()
     active = parser.get("General", "rules", fallback="").split(",")
@@ -124,6 +138,56 @@ def _reconfigure() -> None:
     logger.warning("A KWin nem töltötte újra a szabályokat; a következő bejelentkezéskor él.")
 
 
+# A launcher Wine virtuális asztalának ablaka (lásd wine_settings.build_wine_command).
+DESKTOP_CLASS = "explorer.exe"
+DESKTOP_TITLE = "retro-game-launcher - Wine Desktop"
+
+
+def frame_available() -> bool:
+    """A keret-szabály X11-en is értelmes, ezért itt a munkamenet típusa nem számít."""
+
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
+    return "KDE" in desktop and shutil.which("kwriteconfig6") is not None
+
+
+def has_frame_rule() -> bool:
+    parser = _read()
+    active = parser.get("General", "rules", fallback="").split(",")
+
+    return any(
+        parser.has_section(group.strip())
+        and parser.get(group.strip(), "title", fallback="") == DESKTOP_TITLE
+        and parser.get(group.strip(), "noborderrule", fallback="") == _RULE_FORCE
+        for group in active
+        if group.strip()
+    )
+
+
+def add_frame_rule() -> None:
+    """
+    Új szabály: a launcher virtuális asztalának mindig legyen ablakkerete. Egyes játékoknál
+    (pl. NFS Most Wanted, X11) a KWin keret nélkül nyitja meg, és nem lehet mozgatni.
+    """
+
+    if not frame_available():
+        raise KWinRuleError("A KWin-szabály csak KDE alatt hozható létre (kwriteconfig6 kell).")
+
+    if has_frame_rule():
+        return
+
+    _add_rule((
+        ("Description", f"{MARKER}: ablakkeret a Wine virtuális asztalnak"),
+        ("wmclass", DESKTOP_CLASS),
+        ("wmclassmatch", _MATCH_EXACT),
+        ("wmclasscomplete", "false"),
+        ("title", DESKTOP_TITLE),
+        ("titlematch", _MATCH_EXACT),
+        ("noborder", "false"),
+        ("noborderrule", _RULE_FORCE),
+    ))
+    logger.info("KWin-szabály létrehozva: ablakkeret a virtuális asztalnak")
+
+
 def add_fullscreen_rule(wm_class: str, game_name: str) -> None:
     """Új szabály: a wm_class ablakosztályú ablak mindig teljes képernyős."""
 
@@ -133,22 +197,12 @@ def add_fullscreen_rule(wm_class: str, game_name: str) -> None:
     if has_rule(wm_class):
         return
 
-    parser = _read()
-    rules = [item.strip() for item in parser.get("General", "rules", fallback="").split(",") if item.strip()]
-    group = str(uuid.uuid4())
-
-    for key, value in (
+    _add_rule((
         ("Description", f"{MARKER}: {game_name} teljes képernyő ({wm_class})"),
         ("wmclass", wm_class),
         ("wmclassmatch", _MATCH_EXACT),
         ("wmclasscomplete", "false"),
         ("fullscreen", "true"),
         ("fullscreenrule", _RULE_FORCE),
-    ):
-        _write(group, key, value)
-
-    rules.append(group)
-    _write("General", "rules", ",".join(rules))
-    _write("General", "count", str(len(rules)))
-    _reconfigure()
+    ))
     logger.info("KWin-szabály létrehozva: %s teljes képernyő (%s)", wm_class, group)

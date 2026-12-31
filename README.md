@@ -29,6 +29,10 @@ A cél nem egy teljes Lutris-klón, hanem egy könnyen kezelhető, saját haszn�
 - Menübejegyzés és asztali ikon készítése, a játék eltávolításakor ezek törlése.
 - Az első indításkor varázsló segít a hiányzó programok telepítésében.
 
+### Ismeretlen játék kipróbálása
+
+**Eszközök → Játék kipróbálása...**: ISO, mappa vagy `.exe` megadása után a program megvizsgálja, külön Wine-prefixben telepíti és indítja. Kilépés után megkérdezi, működött-e; a játék csak akkor kerül a gyűjteménybe. Ha nem ment, kézzel választható próbák vannak (Windows-verzió, másik Wine, DirectX-kiegészítők, DXVK stb.).
+
 ### Windowsos játékok (Wine)
 
 - Játékonként külön Wine-prefix, automatikus alapbeállításokkal.

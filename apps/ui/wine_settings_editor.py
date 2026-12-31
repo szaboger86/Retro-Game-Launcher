@@ -11,11 +11,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
-
 
 # (winecfg azonosító, felirat)
 WINDOWS_VERSIONS = [
@@ -115,6 +116,11 @@ class WineSettingsEditor(QWidget):
             "KDE Waylanden a játék ablaka magától nem mindig kerül teljes képernyőre. "
             "Indításkor a launcher felajánlja egy ablakszabály létrehozását."
         )
+        self.frame_check = QCheckBox("Ablakkeret kényszerítése (KDE, virtuális asztalnál)")
+        self.frame_check.setToolTip(
+            "Ha a játék ablakának nincs kerete és nem mozgatható. Indításkor a launcher "
+            "felajánlja egy KDE-ablakszabály létrehozását, ami minden virtuális asztalos játékra érvényes."
+        )
         self.cnc_ddraw_check.setToolTip(
             "A játék mappájába kerülő ddraw.dll a képet a teljes képernyőre nagyítja, "
             "a beállított felbontástól függetlenül. Első indításkor letölti (kb. 3 MB)."
@@ -123,6 +129,12 @@ class WineSettingsEditor(QWidget):
         self.resolution_combo = QComboBox()
         self.resolution_combo.setEditable(True)
         self.resolution_combo.addItems(RESOLUTIONS)
+        self.resolution_combo.setFixedWidth(140)
+
+        self.resolution_help_button = QToolButton()
+        self.resolution_help_button.setText("?")
+        self.resolution_help_button.setToolTip("Mikor számít a felbontás?")
+        self.resolution_help_button.clicked.connect(self._show_resolution_help)
 
         self.sync_check = QCheckBox("Esync és Fsync kikapcsolása")
         self.prime_check = QCheckBox("NVIDIA GPU használata (PRIME offload)")
@@ -165,8 +177,13 @@ class WineSettingsEditor(QWidget):
         display_layout.addWidget(self.gamescope_wayland_check)
         display_layout.addWidget(self.cnc_ddraw_check)
         display_layout.addWidget(self.kwin_check)
+        display_layout.addWidget(self.frame_check)
         resolution_form = QFormLayout()
-        resolution_form.addRow("Játék felbontása:", self.resolution_combo)
+        resolution_row = QHBoxLayout()
+        resolution_row.addWidget(self.resolution_combo)
+        resolution_row.addWidget(self.resolution_help_button)
+        resolution_row.addStretch(1)
+        resolution_form.addRow("Játék felbontása:", resolution_row)
         display_layout.addLayout(resolution_form)
         display_layout.addWidget(self.prime_check)
 
@@ -217,13 +234,31 @@ class WineSettingsEditor(QWidget):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        self.prefix_name_label = QLabel()
+        self.prefix_name_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.prefix_name_label.hide()
+
         layout.addWidget(hint)
+        layout.addWidget(self.prefix_name_label)
         layout.addWidget(basics)
         layout.addWidget(display)
         layout.addWidget(advanced)
         layout.addStretch()
 
     # --- betöltés / kiolvasás ---------------------------------------------
+
+    def _show_resolution_help(self) -> None:
+        QMessageBox.information(
+            self,
+            "Játék felbontása",
+            "A felbontás-mező csak akkor számít, ha van, ami felhasználja:\n\n"
+            "• virtuális asztal (a „Teljes képernyő” nincs bepipálva): ekkora lesz "
+            "a játék ablaka;\n"
+            "• gamescope (teljes képernyő mellett): a játék ekkora képernyőt lát, és "
+            "a gamescope ezt nagyítja a kijelzőre.\n\n"
+            "Teljes képernyőn, gamescope nélkül a mező hatástalan: a felbontást a játék "
+            "saját beállításai (vagy pl. a cnc-ddraw) döntik el.",
+        )
 
     def load(self, settings: dict) -> None:
         self._base = copy.deepcopy(settings)
@@ -250,6 +285,7 @@ class WineSettingsEditor(QWidget):
         self.gamescope_wayland_check.setEnabled(self.gamescope_check.isChecked())
         self.cnc_ddraw_check.setChecked(bool(settings.get("cnc_ddraw")))
         self.kwin_check.setChecked(bool(settings.get("kwin_fullscreen")))
+        self.frame_check.setChecked(bool(settings.get("kwin_frame")))
         self.resolution_combo.setCurrentText(str(settings.get("resolution", "1024x768")))
         self.sync_check.setChecked(bool(settings.get("disable_sync")))
         self.prime_check.setChecked(bool(settings.get("prime_offload")))
@@ -274,7 +310,10 @@ class WineSettingsEditor(QWidget):
         """A játék tényleges futtatója és az automatikusan talált GAMEID (tájékoztatás)."""
 
         from apps.core import umu
-        from apps.core.wine_settings import uses_umu
+        from apps.core.wine_settings import uses_umu, wine_prefix_path
+
+        self.prefix_name_label.setText(f"Wine-prefix: <b>{wine_prefix_path(game).name}</b>")
+        self.prefix_name_label.show()
 
         found = umu.lookup_game_id(str(game.get("name", "")), game.get("executable_path"))
         self.game_id_edit.setPlaceholderText(f"automatikus: {found}")
@@ -324,6 +363,11 @@ class WineSettingsEditor(QWidget):
             result["gamescope"] = True
 
         result["kwin_fullscreen"] = self.kwin_check.isChecked()
+
+        result["kwin_frame"] = self.frame_check.isChecked()
+
+        if result["kwin_frame"] and not self._base.get("kwin_frame"):
+            result.pop("kwin_frame_declined", None)
 
         # Bekapcsoláskor a korábbi "ne kérdezd" válasz törlődik, hogy újra rákérdezzen.
         if result["kwin_fullscreen"] and not self._base.get("kwin_fullscreen"):

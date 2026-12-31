@@ -38,6 +38,7 @@ def open_settings(window):
 
     dialog = SettingsDialog(window)
     accepted = dialog.exec()
+    games_changed = dialog.wine_page.games_changed
     # Bezárás után ne maradjon a főablak gyerekeként (az időzítője tovább futna, és a
     # kilépéskori felszabadításnál szegmentálási hibát okozott, 2026-11-20).
     dialog.deleteLater()
@@ -46,6 +47,12 @@ def open_settings(window):
     from apps.ui.main_window_parts.statusbar import update_midi_status
 
     update_midi_status(window)
+
+    if games_changed:
+        # Wine-prefix átnevezése a games.json-t módosította; a régi lista ne írja felül.
+        from apps.ui.main_window_parts.game_list import reload_games
+
+        reload_games(window)
 
     if accepted:
         from apps.core.app_settings import load_settings

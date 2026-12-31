@@ -20,6 +20,7 @@
 from PySide6.QtGui import QAction
 
 from apps.ui.main_window_parts.game_actions import import_dos_folder
+from apps.ui.trial_dialog import open_trial_dialog
 from apps.ui.ui_icons import set_action_icon
 
 
@@ -78,6 +79,15 @@ def setup_menus(window):
     # ----- Eszközök menü ------
 
     tools_menu = menubar.addMenu("Eszközök")
+
+    trial_action = QAction("Játék kipróbálása...", window)
+    set_action_icon(trial_action, "gamepad")
+    trial_action.setToolTip(
+        "Ismeretlen játék tesztelése külön Wine-prefixben; a gyűjteménybe csak akkor "
+        "kerül, ha működik"
+    )
+    trial_action.triggered.connect(lambda: open_trial_dialog(window))
+    tools_menu.addAction(trial_action)
 
     audio_release_action = QAction("Hangkimenet felszabadítása...", window)
     set_action_icon(audio_release_action, "sound")
