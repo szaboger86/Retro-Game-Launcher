@@ -13,6 +13,7 @@ from PySide6.QtCore import QThread, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QInputDialog,
     QComboBox,
     QHBoxLayout,
     QHeaderView,
@@ -61,6 +62,7 @@ class WinePrefixPage(QWidget):
         super().__init__(parent)
 
         self._infos: dict[str, PrefixInfo] = {}
+        self.games_changed = False  # átnevezés után a főablak játéklistáját újra kell tölteni
         self._worker: _SizeWorker | None = None
 
         intro = QLabel(
@@ -100,6 +102,12 @@ class WinePrefixPage(QWidget):
         self.version_button.setToolTip("winecfg -v: csak a Windows-verziót állítja, a 32/64 bit nem változik")
         self.version_button.clicked.connect(self._set_version)
 
+        self.rename_button = QPushButton("Átnevezés...")
+        self.rename_button.setToolTip(
+            "A prefix mappájának átnevezése; a játék bejegyzése (indítófájl) vele együtt frissül"
+        )
+        self.rename_button.clicked.connect(self._rename)
+
         self.delete_button = QPushButton("Törlés...")
         self.delete_button.clicked.connect(self._delete)
 
@@ -124,6 +132,7 @@ class WinePrefixPage(QWidget):
 
         danger_row = QHBoxLayout()
         danger_row.addWidget(self.kill_button)
+        danger_row.addWidget(self.rename_button)
         danger_row.addWidget(self.delete_button)
         danger_row.addStretch(1)
         danger_row.addWidget(self.refresh_button)
@@ -218,6 +227,7 @@ class WinePrefixPage(QWidget):
 
         self.version_combo.setEnabled(bool(initialized))
         self.folder_button.setEnabled(has)
+        self.rename_button.setEnabled(has and info.game is not None)
         self.delete_button.setEnabled(has)
 
     # --- műveletek ---------------------------------------------------------
@@ -258,6 +268,29 @@ class WinePrefixPage(QWidget):
             return
 
         self.status_label.setText(f"{info.name}: Windows-verzió beállítva ({self.version_combo.currentText()}).")
+
+    def _rename(self) -> None:
+        info = self._selected()
+
+        if info is None:
+            return
+
+        new_name, accepted = QInputDialog.getText(
+            self, "Wine-prefix átnevezése", "Az új mappanév:", text=info.name
+        )
+
+        if not accepted or not new_name.strip():
+            return
+
+        try:
+            name = wine_prefixes.rename_prefix(info, new_name)
+        except PrefixError as error:
+            QMessageBox.warning(self, "Wine-prefix átnevezése", str(error))
+            return
+
+        self.games_changed = True
+        self.reload()
+        self.status_label.setText(f"{info.name} átnevezve: {name}")
 
     def _delete(self) -> None:
         info = self._selected()

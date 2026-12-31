@@ -53,6 +53,11 @@ def default_wine_settings() -> dict:
 # A játék rögzített mappaneve a games.json-ban (csak átnevezett játéknál).
 FOLDER_KEY = "folder_name"
 
+# A prefix-mappa neve, ha a Beállítások > Wine oldalon átnevezték (Wine-prefixek átnevezése).
+# Csak a prefix mappáját érinti: a játék többi mappája (ISO-felcsatolás, naplók, mentett
+# beállítások) továbbra is a game_slug() szerint jár.
+PREFIX_KEY = "prefix_name"
+
 
 def _slugify(name: str) -> str:
     cleaned = "".join(
@@ -97,7 +102,8 @@ def keep_folder_on_rename(old_game: dict, new_game: dict) -> None:
 
 
 def wine_prefix_path(game: dict) -> Path:
-    return WINE_PREFIXES_DIR / game_slug(game)
+    renamed = str(game.get(PREFIX_KEY, "") or "").strip()
+    return WINE_PREFIXES_DIR / (renamed or game_slug(game))
 
 
 def uses_umu(game: dict) -> bool:

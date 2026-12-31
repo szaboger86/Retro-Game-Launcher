@@ -234,7 +234,12 @@ class WineSettingsEditor(QWidget):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        self.prefix_name_label = QLabel()
+        self.prefix_name_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.prefix_name_label.hide()
+
         layout.addWidget(hint)
+        layout.addWidget(self.prefix_name_label)
         layout.addWidget(basics)
         layout.addWidget(display)
         layout.addWidget(advanced)
@@ -305,7 +310,10 @@ class WineSettingsEditor(QWidget):
         """A játék tényleges futtatója és az automatikusan talált GAMEID (tájékoztatás)."""
 
         from apps.core import umu
-        from apps.core.wine_settings import uses_umu
+        from apps.core.wine_settings import uses_umu, wine_prefix_path
+
+        self.prefix_name_label.setText(f"Wine-prefix: <b>{wine_prefix_path(game).name}</b>")
+        self.prefix_name_label.show()
 
         found = umu.lookup_game_id(str(game.get("name", "")), game.get("executable_path"))
         self.game_id_edit.setPlaceholderText(f"automatikus: {found}")

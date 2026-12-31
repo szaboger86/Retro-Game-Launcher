@@ -246,7 +246,7 @@ def name_conflict(name: str) -> str:
 def is_in_collection(trial: dict) -> bool:
     """Igaz, ha a gyűjtemény egyik játéka ugyanazt a prefixet használja."""
 
-    return any(game_slug(game) == game_slug(trial) for game in load_games())
+    return any(wine_prefix_path(game) == wine_prefix_path(trial) for game in load_games())
 
 
 def applied_state(trial: dict) -> dict:

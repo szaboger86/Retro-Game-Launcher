@@ -358,7 +358,7 @@ def _folder_taken(game: dict, others: list[dict]) -> bool:
     """Igaz, ha egy másik Wine-os játék ugyanazt a prefixet használná."""
 
     return game.get("type") == "wine" and any(
-        other.get("type") == "wine" and game_slug(other) == game_slug(game)
+        other.get("type") == "wine" and wine_prefix_path(other) == wine_prefix_path(game)
         for other in others
     )
 

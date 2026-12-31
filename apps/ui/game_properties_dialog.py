@@ -204,12 +204,6 @@ class GamePropertiesDialog(QDialog):
             self.wine_editor.load(dict(game.get("wine_settings") or {}))
             self.wine_editor.show_game_info(game)
 
-            self.prefix_label = QLabel(
-                f"Wine-prefix (itt van a telepített játék):\n{wine_prefix_path(game)}"
-            )
-            self.prefix_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            self.prefix_label.setWordWrap(True)
-
             self.winecfg_button = QPushButton("Wine-konfiguráció megnyitása (winecfg)")
             self.winecfg_button.clicked.connect(self._open_winecfg)
 
@@ -396,7 +390,6 @@ class GamePropertiesDialog(QDialog):
         layout = QVBoxLayout(content)
         layout.addWidget(self.wine_editor)
         layout.addWidget(self.winecfg_button)
-        layout.addWidget(self.prefix_label)
 
         isolation_box = QGroupBox("Saját mappáid elszigetelése")
         isolation_layout = QVBoxLayout(isolation_box)
