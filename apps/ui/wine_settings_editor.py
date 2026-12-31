@@ -115,6 +115,11 @@ class WineSettingsEditor(QWidget):
             "KDE Waylanden a játék ablaka magától nem mindig kerül teljes képernyőre. "
             "Indításkor a launcher felajánlja egy ablakszabály létrehozását."
         )
+        self.frame_check = QCheckBox("Ablakkeret kényszerítése (KDE, virtuális asztalnál)")
+        self.frame_check.setToolTip(
+            "Ha a játék ablakának nincs kerete és nem mozgatható. Indításkor a launcher "
+            "felajánlja egy KDE-ablakszabály létrehozását, ami minden virtuális asztalos játékra érvényes."
+        )
         self.cnc_ddraw_check.setToolTip(
             "A játék mappájába kerülő ddraw.dll a képet a teljes képernyőre nagyítja, "
             "a beállított felbontástól függetlenül. Első indításkor letölti (kb. 3 MB)."
@@ -165,6 +170,7 @@ class WineSettingsEditor(QWidget):
         display_layout.addWidget(self.gamescope_wayland_check)
         display_layout.addWidget(self.cnc_ddraw_check)
         display_layout.addWidget(self.kwin_check)
+        display_layout.addWidget(self.frame_check)
         resolution_form = QFormLayout()
         resolution_form.addRow("Játék felbontása:", self.resolution_combo)
         display_layout.addLayout(resolution_form)
@@ -250,6 +256,7 @@ class WineSettingsEditor(QWidget):
         self.gamescope_wayland_check.setEnabled(self.gamescope_check.isChecked())
         self.cnc_ddraw_check.setChecked(bool(settings.get("cnc_ddraw")))
         self.kwin_check.setChecked(bool(settings.get("kwin_fullscreen")))
+        self.frame_check.setChecked(bool(settings.get("kwin_frame")))
         self.resolution_combo.setCurrentText(str(settings.get("resolution", "1024x768")))
         self.sync_check.setChecked(bool(settings.get("disable_sync")))
         self.prime_check.setChecked(bool(settings.get("prime_offload")))
@@ -324,6 +331,11 @@ class WineSettingsEditor(QWidget):
             result["gamescope"] = True
 
         result["kwin_fullscreen"] = self.kwin_check.isChecked()
+
+        result["kwin_frame"] = self.frame_check.isChecked()
+
+        if result["kwin_frame"] and not self._base.get("kwin_frame"):
+            result.pop("kwin_frame_declined", None)
 
         # Bekapcsoláskor a korábbi "ne kérdezd" válasz törlődik, hogy újra rákérdezzen.
         if result["kwin_fullscreen"] and not self._base.get("kwin_fullscreen"):

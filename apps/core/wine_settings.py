@@ -50,6 +50,10 @@ def default_wine_settings() -> dict:
     }
 
 
+# A játék rögzített mappaneve a games.json-ban (csak átnevezett játéknál).
+FOLDER_KEY = "folder_name"
+
+
 def _slugify(name: str) -> str:
     cleaned = "".join(
         char if char.isalnum() else "-"
@@ -63,10 +67,33 @@ def game_slug(game: dict) -> str:
     """
     A játék mappaneve (Wine-prefix, ISO-felcsatolás, mentett beállítások).
     A demó "-demo" utótagot kap, hogy a teljes verzióval ne osztozzanak.
+
+    Átnevezett játéknál a FOLDER_KEY őrzi a korábbi mappanevet (keep_folder_on_rename).
     """
+
+    pinned = str(game.get(FOLDER_KEY, "") or "").strip()
+
+    if pinned:
+        return _slugify(pinned)
 
     slug = _slugify(game.get("name", "game"))
     return f"{slug}-demo" if is_demo(game) else slug
+
+
+def keep_folder_on_rename(old_game: dict, new_game: dict) -> None:
+    """
+    Átnevezéskor (vagy a demó jelölés váltásakor) a Wine-os játék a meglévő prefixét
+    tartja meg: a mappát nem mozgatjuk, így a benne lévő útvonalak sem törnek el.
+    """
+
+    if new_game.get("type") != "wine" or not wine_prefix_path(old_game).is_dir():
+        return
+
+    folder = game_slug(old_game)
+    new_game.pop(FOLDER_KEY, None)
+
+    if game_slug(new_game) != folder:
+        new_game[FOLDER_KEY] = folder
 
 
 def wine_prefix_path(game: dict) -> Path:

@@ -88,6 +88,7 @@ from apps.core.wine_settings import (
     WINE_PREFIXES_DIR,
     WineSetupError,
     game_slug,
+    keep_folder_on_rename,
     apply_wine_settings,
     build_wine_command,
     mark_drive_as_cdrom,
@@ -347,6 +348,21 @@ def _offer_crack_after_install(window, game_data, installer_path):
         QMessageBox.warning(window, "Crack / javítófájlok", f"A másolás nem sikerült:\n\n{error}")
 
 
+_FOLDER_TAKEN_MESSAGE = (
+    "Ezt a nevet nem lehet használni, mert a hozzá tartozó Wine-prefixet egy másik "
+    "(esetleg átnevezett) játék használja."
+)
+
+
+def _folder_taken(game: dict, others: list[dict]) -> bool:
+    """Igaz, ha egy másik Wine-os játék ugyanazt a prefixet használná."""
+
+    return game.get("type") == "wine" and any(
+        other.get("type") == "wine" and game_slug(other) == game_slug(game)
+        for other in others
+    )
+
+
 def _duplicate_name_message(game: dict) -> str:
     edition = "demó" if is_demo(game) else "teljes"
     other = "teljes verzióként" if is_demo(game) else "demóként"
@@ -400,6 +416,11 @@ def open_add_game_dialog(window):
             )
             return
 
+
+    # Egy átnevezett játék még a régi neve szerinti prefixet használhatja.
+    if _folder_taken(game_data, games):
+        QMessageBox.warning(window, "Foglalt név", _FOLDER_TAKEN_MESSAGE)
+        return
 
     is_installer = bool(game_data.pop("is_installer", False))
 
@@ -650,6 +671,14 @@ def properties_selected_game(window):
         if index != row and same_identity(updated_game, other_game):
             QMessageBox.warning(window, "Duplikált játék", _duplicate_name_message(updated_game))
             return
+
+    keep_folder_on_rename(game, updated_game)
+
+    others = [other for index, other in enumerate(window.games) if index != row]
+
+    if _folder_taken(updated_game, others):
+        QMessageBox.warning(window, "Foglalt név", _FOLDER_TAKEN_MESSAGE)
+        return
 
     # Csak az elfogadott (nem ütköző) átnevezésnél követi a naplómappa az új nevet.
     move_game_logs(game, updated_game)
@@ -1526,6 +1555,44 @@ def _ensure_kwin_fullscreen_rule(window, game, executable_path: str) -> None:
         QMessageBox.warning(window, "Teljes képernyő KDE alatt", str(error))
 
 
+def _ensure_kwin_frame_rule(window, game) -> None:
+    """Ha a játéknál be van kapcsolva az ablakkeret, egyszer rákérdez, és ablakszabályt hoz létre."""
+
+    settings = game.get("wine_settings") or {}
+
+    if (
+        window is None
+        or not settings.get("kwin_frame")
+        or settings.get("fullscreen")
+        or settings.get("kwin_frame_declined")
+        or not kwin_rules.frame_available()
+        or kwin_rules.has_frame_rule()
+    ):
+        return
+
+    answer = QMessageBox.question(
+        window,
+        "Ablakkeret KDE alatt",
+        "Létrehozzak egy KDE-ablakszabályt, ami keretet ad a játék ablakának?\n\n"
+        "A szabály a launcher minden virtuális asztalos játékára érvényes, és a "
+        "Rendszerbeállítások > Ablakkezelés > Ablakszabályok alatt bármikor törölhető.",
+    )
+
+    if answer != QMessageBox.StandardButton.Yes:
+        settings["kwin_frame_declined"] = True
+
+        if game in (getattr(window, "games", None) or []):
+            save_games(window.games)
+
+        return
+
+    try:
+        kwin_rules.add_frame_rule()
+    except (kwin_rules.KWinRuleError, OSError, subprocess.SubprocessError) as error:
+        logger.warning("A KWin-szabály létrehozása nem sikerült: %s", error)
+        QMessageBox.warning(window, "Ablakkeret KDE alatt", str(error))
+
+
 def _umu_ready(window, game) -> bool:
     """
     A umu-val (Proton) futó játéknál ellenőrzi, hogy a umu-run működik-e. A Proton-prefixet
@@ -1660,6 +1727,7 @@ def launch_game(window, game, use_desktop_entry=True):
                 )
 
             _ensure_kwin_fullscreen_rule(window, game, executable_path)
+            _ensure_kwin_frame_rule(window, game)
             command = build_wine_command(game, executable_path)
 
             # A játék kimenete (Wine-hibák, DXVK, gamescope) a játék saját, időbélyeges

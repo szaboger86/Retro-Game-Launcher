@@ -213,12 +213,15 @@ class TrialDialog(QDialog):
 
         self._fullscreen = QCheckBox("Teljes képernyő (virtuális asztal nélkül)")
 
+        self._frame = QCheckBox("Ablakkeret kényszerítése (KDE, virtuális asztalnál)")
+
         self._components: dict[str, QCheckBox] = {}
         tries = QGroupBox("Próbák (egyszerre egyet érdemes változtatni)")
         form = QFormLayout(tries)
         form.addRow("Windows-verzió:", self._version)
         form.addRow("Wine:", self._runner)
         form.addRow("", self._fullscreen)
+        form.addRow("", self._frame)
 
         for verb, label, hint in game_trial.COMPONENTS:
             box = QCheckBox(label)
@@ -234,6 +237,7 @@ class TrialDialog(QDialog):
         self._version.currentIndexChanged.connect(self._store_options)
         self._runner.currentIndexChanged.connect(self._store_options)
         self._fullscreen.toggled.connect(self._store_options)
+        self._frame.toggled.connect(self._store_options)
 
         self._history = QListWidget()
 
@@ -326,6 +330,7 @@ class TrialDialog(QDialog):
 
         self._runner.setCurrentIndex(self._runner.findData(runner))
         self._fullscreen.setChecked(bool(settings.get("fullscreen")))
+        self._frame.setChecked(bool(settings.get("kwin_frame")))
 
         verbs = set(settings.get("winetricks") or [])
 
@@ -353,6 +358,11 @@ class TrialDialog(QDialog):
         settings = self._trial["wine_settings"]
         settings["windows_version"] = self._version.currentData()
         settings["fullscreen"] = self._fullscreen.isChecked()
+
+        if self._frame.isChecked() and not settings.get("kwin_frame"):
+            settings.pop("kwin_frame_declined", None)
+
+        settings["kwin_frame"] = self._frame.isChecked()
 
         if self._runner.currentData():
             settings["wine_runner"] = self._runner.currentData()
@@ -567,6 +577,7 @@ class TrialDialog(QDialog):
 
         self._status.clearMessage()
         launch_game(self._window, trial, use_desktop_entry=False)
+        game_trial.save_trial(trial)  # pl. az ablakszabályra adott "nem" megjegyzése
 
         self._seen_running = False
         self._waited = 0
